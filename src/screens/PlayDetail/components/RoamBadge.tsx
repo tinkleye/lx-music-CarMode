@@ -93,8 +93,9 @@ export default memo(({ size = 10 }: { size?: number }) => {
       onPress={handlePress}
       activeOpacity={0.6}
     >
-      {/* 【v62】滚动层显式大宽度，Text 完整渲染量真实宽，badge overflow hidden 作窗口 */}
-      <Animated.View style={{ width: MARQUEE_WIDTH, transform: [{ translateX }] }}>
+      {/* 【v68】未漫游时滚动层不设固定宽（auto），badge 背景条刚好包住「歌曲漫游」4 字；
+          漫游时才用大宽度让 Text 完整渲染量真实宽跑马灯 */}
+      <Animated.View style={[{ transform: [{ translateX }] }, isRoaming ? { width: MARQUEE_WIDTH } : null]}>
         <Text
           size={size}
           color={isRoaming ? theme['c-primary-font'] : theme['c-button-font']}
