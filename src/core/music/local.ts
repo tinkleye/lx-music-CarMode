@@ -14,7 +14,7 @@ import {
 } from './utils'
 import { getLocalFilePath } from '@/utils/music'
 import { readLyric, readPic } from '@/utils/localMediaMetadata'
-import { stat, existsFile, readFile } from '@/utils/fs'
+import { stat, existsFile, readFile, writeFile } from '@/utils/fs'
 
 const getOtherSourceByLocal = async<T>(musicInfo: LX.Music.MusicInfoLocal, handler: (infos: LX.Music.MusicInfoOnline[]) => Promise<T>) => {
   let result: LX.Music.MusicInfoOnline[] = []
@@ -198,6 +198,16 @@ const getMusicFileLyric = async(filePath: string) => {
   if (!lyric) return null
   return parseLyric(lyric)
 }
+
+// 【v67】联网匹配到歌词后，落盘同目录 .lrc：下次直接读文件不再联网，
+// 换播放器/重扫后也能用到；失败静默忽略（只读卷/无权限不影响播放）
+const saveLyricToFile = (filePath: string, lyric: string) => {
+  if (!filePath || !lyric) return
+  const dot = filePath.lastIndexOf('.')
+  if (dot <= 0) return
+  const lrcPath = filePath.substring(0, dot) + '.lrc'
+  void writeFile(lrcPath, lyric, 'utf8').catch(() => {})
+}
 export const getLyricInfo = async({ musicInfo, isRefresh, skipFileLyric, onToggleSource = () => {} }: {
   musicInfo: LX.Music.MusicInfoLocal
   skipFileLyric?: boolean
@@ -222,7 +232,10 @@ export const getLyricInfo = async({ musicInfo, isRefresh, skipFileLyric, onToggl
   try {
     // eslint-disable-next-line @typescript-eslint/promise-function-async
     return await getOnlineOtherSourceLyricByLocal(musicInfo, isRefresh).then(({ lyricInfo, isFromCache }) => {
-      if (!isFromCache) void saveLyric(musicInfo, lyricInfo)
+      if (!isFromCache) {
+        void saveLyric(musicInfo, lyricInfo)
+        saveLyricToFile(musicInfo.meta.filePath, lyricInfo.lyric)
+      }
       return buildLyricInfo(lyricInfo)
     })
   } catch {}
@@ -234,6 +247,7 @@ export const getLyricInfo = async({ musicInfo, isRefresh, skipFileLyric, onToggl
 
       if (isFromCache) return buildLyricInfo(lyricInfo)
       void saveLyric(targetMusicInfo, lyricInfo)
+      saveLyricToFile(musicInfo.meta.filePath, lyricInfo.lyric)
 
       return buildLyricInfo(lyricInfo)
     })

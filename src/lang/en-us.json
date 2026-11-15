@@ -521,6 +521,7 @@
   "auto_play_on_open_tip": "Playback started",
   "download_task_done_tip": "\"{name}\" downloaded",
   "download_task_failed_tip": "\"{name}\" failed. Retry in the task panel",
+  "download_storage_full": "\"{name}\" failed: not enough storage",
   "download_queued_title": "{count} tasks queued",
   "download_queued_skipped": "Skipped {count} duplicates",
   "download_queued_hint": "Progress & retry: Local Music - Download tasks panel",

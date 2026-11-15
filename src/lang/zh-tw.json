@@ -521,6 +521,7 @@
   "auto_play_on_open_tip": "已自動開始播放",
   "download_task_done_tip": "「{name}」下載完成",
   "download_task_failed_tip": "「{name}」下載失敗，可在任務面板重試",
+  "download_storage_full": "「{name}」下載失敗：儲存空間不足",
   "download_queued_title": "已加入下載佇列 {count} 首",
   "download_queued_skipped": "跳過重複 {count} 首",
   "download_queued_hint": "下載進度與失敗重試請到 本地音樂-下載任務 面板查看",

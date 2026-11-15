@@ -1,11 +1,23 @@
 import RNFS from 'react-native-fs'
-import { NativeModules } from 'react-native'
+import { NativeModules, NativeEventEmitter } from 'react-native'
 import { getMusicUrl, getLyricInfo, getPicPath } from '@/core/music'
 import { writeLyric, writePic } from '@/utils/localMediaMetadata'
 import { getExternalStoragePaths, temporaryDirectoryPath } from '@/utils/fs'
 import settingState from '@/store/setting/state'
 
 const DOWNLOAD_UA = 'Mozilla/5.0 (Linux; Android 10; Pixel 3) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/79.0.3945.79 Mobile Safari/537.36'
+
+// 【v67】原生下载进度事件订阅（普通路径 key=destPath；SAF key=treeUri/fileName）
+let downloadProgressSub: { remove: () => void } | null = null
+const downloadProgressListeners = new Map<string, (p: DownloadProgress) => void>()
+const ensureDownloadProgressSub = () => {
+  if (downloadProgressSub) return
+  const emitter = new NativeEventEmitter(NativeModules.MediaScannerModule)
+  downloadProgressSub = emitter.addListener('localDownloadProgress', (e: { key: string, loaded: number, total: number }) => {
+    const cb = downloadProgressListeners.get(e?.key)
+    if (cb) cb({ loaded: e.loaded ?? 0, total: e.total ?? 0 })
+  })
+}
 
 /**
  * 【车机改造】歌曲下载。
@@ -270,7 +282,6 @@ export const startDownload = ({ musicInfo, quality, onProgress, allowToggleSourc
   onProgress?: (progress: DownloadProgress) => void
   allowToggleSource?: boolean
 }): DownloadTaskHandle => {
-  let jobId: number | null = null
   let canceled = false
   let destPath = ''
   let destIsPublic = true
@@ -291,7 +302,15 @@ export const startDownload = ({ musicInfo, quality, onProgress, allowToggleSourc
       )
       const ext = getExtFromUrl(url, quality)
       const fileName = `${baseName}.${ext}`
-      const res = await NativeModules.MediaScannerModule.downloadToTree(custom, url, fileName, DOWNLOAD_UA)
+      // 【v67】SAF 下载进度：downloadToTree 通过 localDownloadProgress 事件回调（key = treeUri/fileName）
+      ensureDownloadProgressSub()
+      downloadProgressListeners.set(`${custom}/${fileName}`, (p) => onProgress?.(p))
+      let res: { filePath: string, fileName: string, size: number }
+      try {
+        res = await NativeModules.MediaScannerModule.downloadToTree(custom, url, fileName, DOWNLOAD_UA)
+      } finally {
+        downloadProgressListeners.delete(`${custom}/${fileName}`)
+      }
       const size = Number(res?.size) || 0
       onProgress?.({ loaded: size, total: size })
       return {
@@ -321,39 +340,33 @@ export const startDownload = ({ musicInfo, quality, onProgress, allowToggleSourc
     destPath = await ensureUniquePath(`${dir}/${fileName}`)
 
     const expected = getDownloadQualitys(musicInfo).find(q => q.quality == quality)?.sizeBytes ?? 0
-    const task = RNFS.downloadFile({
-      fromUrl: url,
-      toFile: destPath,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Linux; Android 10; Pixel 3) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/79.0.3945.79 Mobile Safari/537.36',
-      },
-      progressInterval: 300,
-      progress: (res) => {
-        onProgress?.({
-          loaded: res.bytesWritten,
-          total: res.contentLength > 0 ? res.contentLength : expected,
-        })
-      },
-    })
-    jobId = task.jobId
-
-    const res = await task.promise
-    jobId = null
+    // 【v67】下载前检测目标卷剩余空间（U 盘/内置），不足 20MB 余量直接报错，避免写到一半失败
+    if (expected > 0) {
+      const freeBytes = await NativeModules.MediaScannerModule.getFreeSpace(dir).catch(() => 0)
+      if (freeBytes > 0 && freeBytes < expected + 20 * 1024 * 1024) {
+        throw new Error('ENOSPC')
+      }
+    }
+    // 【v67】原生断点续传下载（.part + Range + rename），进度走事件回调
+    ensureDownloadProgressSub()
+    downloadProgressListeners.set(destPath, (p) => onProgress?.(p))
+    let res: { filePath: string, size: number }
+    try {
+      res = await NativeModules.MediaScannerModule.downloadResumablePath(url, destPath, DOWNLOAD_UA)
+    } finally {
+      downloadProgressListeners.delete(destPath)
+    }
     if (canceled) {
-      await RNFS.unlink(destPath).catch(() => {})
+      await RNFS.unlink(destPath + '.part').catch(() => {})
       throw new DownloadCanceledError()
     }
-    if (res.statusCode && (res.statusCode < 200 || res.statusCode >= 300)) {
-      await RNFS.unlink(destPath).catch(() => {})
-      throw new Error(`HTTP ${res.statusCode}`)
-    }
+    const size = Number(res?.size) || 0
     // 部分音源失败时会返回一个很小的错误页/空文件
-    const stat = await RNFS.stat(destPath).catch(() => null)
-    if (!stat || Number(stat.size) < 1024) {
+    if (size < 1024) {
       await RNFS.unlink(destPath).catch(() => {})
       throw new Error('invalid file')
     }
-    onProgress?.({ loaded: Number(stat.size), total: Number(stat.size) })
+    onProgress?.({ loaded: size, total: size })
     // 【v43】内嵌标签 / 附加文件：失败不影响下载结果本身
     await applyDownloadPostProcess(musicInfo, destPath, dir, baseName)
     return {
@@ -367,7 +380,8 @@ export const startDownload = ({ musicInfo, quality, onProgress, allowToggleSourc
     promise,
     cancel() {
       canceled = true
-      if (jobId != null) RNFS.stopDownload(jobId)
+      // 【v67】中断原生续传下载（.part 保留，用户主动取消由 catch 分支清理）
+      if (destPath) NativeModules.MediaScannerModule.cancelDownloadPath(destPath)
     },
   }
 }

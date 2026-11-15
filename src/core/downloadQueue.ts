@@ -1,4 +1,5 @@
 import { saveData, getData } from '@/plugins/storage'
+import { NativeModules } from 'react-native'
 import settingState from '@/store/setting/state'
 import { startDownload, getDownloadQualitys, QUALITY_ORDER, DownloadCanceledError, isUsbDownloadDir, type DownloadProgress, type DownloadResult } from '@/core/download'
 import { readDir, unlink } from '@/utils/fs'
@@ -95,6 +96,11 @@ const runTask = (task: DownloadTask) => {
       task.status = 'paused'
     } else if (err instanceof DownloadCanceledError || err.name == 'DownloadCanceledError') {
       task.status = 'canceled'
+    } else if (err.message == 'ENOSPC') {
+      // 【v67】目标卷空间不足
+      task.status = 'failed'
+      task.error = err.message
+      toast(global.i18n.t('download_storage_full', { name: task.musicInfo.name }))
     } else {
       task.status = 'failed'
       task.error = err.message
@@ -228,6 +234,15 @@ export const cancelTask = (id: string) => {
  * 因此按「去掉扩展名后的文件名 == 音频 basename」匹配即可精确覆盖全部相关文件。
  */
 const removeDownloadedFiles = async(filePath: string) => {
+  // 【v67】SAF 文件（content:// URI）：直接删单个文件（SAF 下载不落盘歌词/封面）
+  if (filePath.startsWith('content://')) {
+    try {
+      await NativeModules.MediaScannerModule.deleteTreeFile(filePath)
+    } catch (err) {
+      console.log('remove SAF file failed:', err)
+    }
+    return
+  }
   const slash = filePath.lastIndexOf('/')
   const dir = filePath.slice(0, slash)
   const fileName = filePath.slice(slash + 1)

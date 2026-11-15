@@ -25,11 +25,15 @@ import com.facebook.react.bridge.WritableArray;
 import com.facebook.react.bridge.WritableMap;
 import com.facebook.react.modules.core.DeviceEventManagerModule;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 【车机改造】本地音乐扫描：基于系统 MediaStore 索引（零重复扫描开销），
@@ -61,6 +65,9 @@ public class MediaScannerModule extends ReactContextBaseJavaModule {
 
   /** 【v40】U盘插拔广播接收器（随 catalyst 实例生命周期注册/注销） */
   private BroadcastReceiver mountReceiver;
+
+  /** 【v67】进行中的下载连接（destPath -> conn），用于 cancelDownloadPath 中断 */
+  private final Map<String, HttpURLConnection> activeDownloads = new HashMap<>();
 
   MediaScannerModule(ReactApplicationContext reactContext) {
     super(reactContext);
@@ -412,12 +419,20 @@ public class MediaScannerModule extends ReactContextBaseJavaModule {
         promise.reject("SAF_ERROR", "open output stream failed");
         return;
       }
+      // 【v67】流式复制 + 进度回调（约 300ms 节流）
+      long contentLength = conn.getContentLength();
       byte[] buf = new byte[65536];
       int read;
       long total = 0;
+      long lastEmit = 0;
       while ((read = in.read(buf)) != -1) {
         out.write(buf, 0, read);
         total += read;
+        long now = System.currentTimeMillis();
+        if (now - lastEmit >= 300) {
+          lastEmit = now;
+          emitProgress(treeUri + "/" + fileName, total, contentLength);
+        }
       }
       out.flush();
 
@@ -432,6 +447,140 @@ public class MediaScannerModule extends ReactContextBaseJavaModule {
       try { if (out != null) out.close(); } catch (Exception ignored) {}
       try { if (in != null) in.close(); } catch (Exception ignored) {}
       if (conn != null) conn.disconnect();
+    }
+  }
+
+  /**
+   * 【v67】普通路径断点续传下载：先写 destPath + ".part"，若 .part 已存在则带
+   * Range 头从断点续传（服务器返回 206）；完成后 rename 到 destPath。
+   * 通过 localDownloadProgress 事件回调进度（key = destPath）。
+   */
+  @ReactMethod
+  public void downloadResumablePath(String url, String destPath, String ua, final Promise promise) {
+    final String partPath = destPath + ".part";
+    HttpURLConnection conn = null;
+    InputStream in = null;
+    OutputStream out = null;
+    try {
+      File partFile = new File(partPath);
+      long existing = partFile.exists() ? partFile.length() : 0;
+
+      URL u = new URL(url);
+      conn = (HttpURLConnection) u.openConnection();
+      conn.setRequestMethod("GET");
+      conn.setConnectTimeout(15000);
+      conn.setReadTimeout(30000);
+      conn.setInstanceFollowRedirects(true);
+      if (ua != null && !ua.isEmpty()) conn.setRequestProperty("User-Agent", ua);
+      if (existing > 0) conn.setRequestProperty("Range", "bytes=" + existing + "-");
+      conn.connect();
+      int code = conn.getResponseCode();
+      if (code < 200 || code >= 300) {
+        promise.reject("HTTP_ERROR", "HTTP " + code);
+        return;
+      }
+      activeDownloads.put(destPath, conn);
+
+      boolean resume = code == 206;
+      long written = resume ? existing : 0;
+      long total = resume ? parseTotal(conn, existing) : conn.getContentLength();
+      out = new FileOutputStream(partFile, resume);
+
+      in = conn.getInputStream();
+      byte[] buf = new byte[65536];
+      int read;
+      long lastEmit = 0;
+      while ((read = in.read(buf)) != -1) {
+        out.write(buf, 0, read);
+        written += read;
+        long now = System.currentTimeMillis();
+        if (now - lastEmit >= 300) {
+          lastEmit = now;
+          emitProgress(destPath, written, total);
+        }
+      }
+      out.flush();
+      out.close();
+      out = null;
+      in.close();
+      in = null;
+      conn.disconnect();
+      conn = null;
+      activeDownloads.remove(destPath);
+
+      File destFile = new File(destPath);
+      if (destFile.exists()) destFile.delete();
+      if (!partFile.renameTo(destFile)) {
+        promise.reject("DOWNLOAD_ERROR", "rename failed");
+        return;
+      }
+
+      WritableMap result = Arguments.createMap();
+      result.putString("filePath", destPath);
+      result.putDouble("size", written);
+      promise.resolve(result);
+    } catch (Exception err) {
+      promise.reject("DOWNLOAD_ERROR", err.toString());
+    } finally {
+      activeDownloads.remove(destPath);
+      try { if (out != null) out.close(); } catch (Exception ignored) {}
+      try { if (in != null) in.close(); } catch (Exception ignored) {}
+      if (conn != null) conn.disconnect();
+    }
+  }
+
+  /** 从 Content-Range 头解析文件总大小（续传时 contentLength 是剩余长度） */
+  private long parseTotal(HttpURLConnection conn, long existing) {
+    String contentRange = conn.getHeaderField("Content-Range");
+    if (contentRange != null) {
+      int slash = contentRange.lastIndexOf('/');
+      if (slash > 0 && slash + 1 < contentRange.length()) {
+        try { return Long.parseLong(contentRange.substring(slash + 1).trim()); } catch (Exception ignored) {}
+      }
+    }
+    long len = conn.getContentLength();
+    return len > 0 ? existing + len : 0;
+  }
+
+  /** 下载进度事件：key 用于 JS 端定位对应的下载任务 */
+  private void emitProgress(String key, long loaded, long total) {
+    WritableMap params = Arguments.createMap();
+    params.putString("key", key);
+    params.putDouble("loaded", loaded);
+    params.putDouble("total", total);
+    reactContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class)
+      .emit("localDownloadProgress", params);
+  }
+
+  /** 【v67】中断指定 destPath 的续传下载（.part 保留，下次续传） */
+  @ReactMethod
+  public void cancelDownloadPath(String destPath) {
+    HttpURLConnection conn = activeDownloads.remove(destPath);
+    if (conn != null) {
+      try { conn.disconnect(); } catch (Exception ignored) {}
+    }
+  }
+
+  /** 【v67】删除 SAF 授权目录下的单个文件（content:// URI） */
+  @ReactMethod
+  public void deleteTreeFile(String fileUri, final Promise promise) {
+    try {
+      DocumentFile file = DocumentFile.fromSingleUri(reactContext, Uri.parse(fileUri));
+      boolean ok = file != null && file.exists() && file.delete();
+      promise.resolve(ok);
+    } catch (Exception e) {
+      promise.resolve(false);
+    }
+  }
+
+  /** 【v67】返回指定路径所在卷的剩余可用字节（StatFs），失败返回 0 */
+  @ReactMethod
+  public void getFreeSpace(String path, final Promise promise) {
+    try {
+      android.os.StatFs statFs = new android.os.StatFs(path);
+      promise.resolve((double) statFs.getAvailableBytes());
+    } catch (Exception e) {
+      promise.resolve(0.0);
     }
   }
 }
