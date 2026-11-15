@@ -1,5 +1,6 @@
 import { getMusicUrl } from '@/core/music'
 import { getNextPlayMusicInfo, resetRandomNextMusicInfo } from '@/core/player/player'
+import { setPreloadCache } from '@/core/player/preloadCache'
 import { checkUrl } from '@/utils/request'
 import playerState from '@/store/player/state'
 import { isCached } from '@/plugins/player/utils'
@@ -22,15 +23,17 @@ const preloadNextMusicUrl = async(curTime: number) => {
   const info = await getNextPlayMusicInfo()
   if (info) {
     preloadMusicInfo.info = info
-    const url = await getMusicUrl({ musicInfo: info.musicInfo }).catch(() => '')
+    let url = await getMusicUrl({ musicInfo: info.musicInfo }).catch(() => '')
     if (url) {
       console.log('preload url', url)
       const [cached, available] = await Promise.all([isCached(url), checkUrl(url).then(() => true).catch(() => false)])
       if (!cached && !available) {
-        const url = await getMusicUrl({ musicInfo: info.musicInfo, isRefresh: true }).catch(() => '')
+        url = await getMusicUrl({ musicInfo: info.musicInfo, isRefresh: true }).catch(() => '')
         console.log('preload url refresh', url)
       }
     }
+    // 【v69】保存预取到的可用地址，切歌时 consumePreloadCache 直接复用跳过取址
+    setPreloadCache(info, url)
   }
   preloadMusicInfo.isLoading = false
 }

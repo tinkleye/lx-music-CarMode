@@ -360,11 +360,29 @@ const getOnlineMusicUrlByApi = async(apiId: string | null, { musicInfo, quality,
 }
 
 /**
+ * 【v69】最近成功的备用源记忆（3 分钟内有效）：主源失败后优先直接试它，
+ * 跳过对已知失败主源的 8 秒等待；主源一旦成功就清空记忆（回到默认主源优先）。
+ */
+const lastSuccessBackup = { apiId: '', time: 0 }
+const BACKUP_MEMORY_TTL = 3 * 60 * 1000
+const rememberSuccessSource = (apiId: string | null) => {
+  lastSuccessBackup.apiId = apiId ?? ''
+  lastSuccessBackup.time = apiId ? Date.now() : 0
+}
+const getRememberedBackup = (activeApi: string): string => {
+  if (!lastSuccessBackup.apiId) return ''
+  if (lastSuccessBackup.apiId == activeApi) return ''
+  if (Date.now() - lastSuccessBackup.time > BACKUP_MEMORY_TTL) return ''
+  return lastSuccessBackup.apiId
+}
+
+/**
  * 获取在线音乐URL。
  *
  * 【改造】主源（含跨平台换源）全部失败后，按用户设置的顺序依次尝试备用源，
  * 对同一首歌再取一次地址。整个过程不修改用户勾选的主源，也不写回歌曲信息，
  * 所以下一首歌仍然从主源开始。
+ * 【v69】优先试最近成功的备用源，成功后记住它，主源成功则清空记忆。
  */
 export const handleGetOnlineMusicUrl = async(params: GetOnlineMusicUrlParams): Promise<{
   url: string
@@ -375,15 +393,34 @@ export const handleGetOnlineMusicUrl = async(params: GetOnlineMusicUrlParams): P
   if (!await global.lx.apiInitPromise[0]) throw new Error('source init failed')
 
   let lastError: any
+  const activeApi = settingState.setting['common.apiSource']
+
+  // 【v69】先试最近成功的备用源（3 分钟内），跳过已知失败的主源
+  const rememberedBackup = getRememberedBackup(activeApi)
+  if (rememberedBackup) {
+    const ready = await ensureUserApiReady(rememberedBackup).catch(() => false)
+    if (ready) {
+      try {
+        const result = await getOnlineMusicUrlByApi(rememberedBackup, { ...params, allowToggleSource: false })
+        rememberSuccessSource(rememberedBackup)
+        return result
+      } catch (err: any) {
+        if (err?.message == requestMsg.tooManyRequests) throw err
+        lastError = err
+      }
+    }
+  }
+
   try {
-    return await getOnlineMusicUrlByApi(null, params)
+    const result = await getOnlineMusicUrlByApi(null, params)
+    rememberSuccessSource(null)
+    return result
   } catch (err: any) {
     // 服务器限流时不折腾备用源，交给上层稍后重试
     if (err?.message == requestMsg.tooManyRequests) throw err
     lastError = err
   }
 
-  const activeApi = settingState.setting['common.apiSource']
   let backups = getUserApiFallbacksSync()
   // 缓存还没加载（极少见）时补读一次，避免备用源静默失效
   if (!backups.length) backups = await getUserApiFallbacks().catch(() => [])
@@ -398,7 +435,9 @@ export const handleGetOnlineMusicUrl = async(params: GetOnlineMusicUrlParams): P
     try {
       // 备用源只重试「同一首歌」，不再重复跨平台搜索：
       // 跨平台搜索是内置接口，与脚本无关，主源那轮已经搜过了
-      return await getOnlineMusicUrlByApi(apiId, { ...params, allowToggleSource: false })
+      const result = await getOnlineMusicUrlByApi(apiId, { ...params, allowToggleSource: false })
+      rememberSuccessSource(apiId)
+      return result
     } catch (err: any) {
       if (err?.message == requestMsg.tooManyRequests) throw err
       lastError = err

@@ -20,6 +20,7 @@ import {
   removeTempPlayList,
 } from '@/core/player/tempPlayList'
 import { getMusicUrl, getPicPath, getLyricInfo } from '@/core/music'
+import { consumePreloadCache } from '@/core/player/preloadCache'
 import { requestMsg } from '@/utils/message'
 import { getRandom } from '@/utils/common'
 import { filterList } from './utils'
@@ -97,6 +98,11 @@ const delayRetry = async(musicInfo: LX.Music.MusicInfo | LX.Download.ListItem, i
 }
 const getMusicPlayUrl = async(musicInfo: LX.Music.MusicInfo | LX.Download.ListItem, isRefresh = false, isRetryed = false, qualityOverride?: LX.Quality): Promise<string | null> => {
   // this.musicInfo.url = await getMusicPlayUrl(targetSong, type)
+  // 【v69】复用预取地址：预取成功过且是同一首歌，直接秒播跳过取址（重试/刷新不适用）
+  if (!isRefresh && !isRetryed) {
+    const preloadedUrl = consumePreloadCache(musicInfo)
+    if (preloadedUrl) return preloadedUrl
+  }
   setStatusText(global.i18n.t('player__getting_url'))
   addLoadTimeout()
 
