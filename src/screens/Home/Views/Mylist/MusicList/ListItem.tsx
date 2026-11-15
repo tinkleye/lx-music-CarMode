@@ -51,7 +51,7 @@ export default memo(({ item, index, activeIndex, onPress, onShowMenu, onLongPres
       <TouchableOpacity style={styles.listItemLeft} onPress={() => { onPress(item, index) }} onLongPress={() => { onLongPress(item, index) }}>
         {
           active
-            ? <Icon style={styles.sn} name="play-outline" size={14} color={theme['c-primary-font']} />
+            ? <Icon style={styles.sn} name="play-outline" size={16} color={theme['c-primary-font']} />
             : <Text style={styles.sn} size={14} color={theme['c-300']}>{index + 1}</Text>
         }
         <View style={styles.itemInfo}>
@@ -73,7 +73,7 @@ export default memo(({ item, index, activeIndex, onPress, onShowMenu, onLongPres
       </TouchableOpacity>
       {/* <View style={styles.listItemRight}> */}
       <TouchableOpacity onPress={handleShowMenu} ref={moreButtonRef} style={styles.moreButton}>
-        <Icon name="dots-vertical" style={{ color: theme['c-350'] }} size={14} />
+        <Icon name="dots-vertical" style={{ color: theme['c-350'] }} size={16} />
       </TouchableOpacity>
       {/* </View> */}
     </View>

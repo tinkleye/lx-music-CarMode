@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from 'react'
-import { Modal, ScrollView, TouchableOpacity, View, Pressable, useWindowDimensions } from 'react-native'
+import { Modal, ScrollView, TouchableOpacity, View, useWindowDimensions } from 'react-native'
 
 // 【v33】扫描文件夹选择器（多选）
 // 【v34】重做：不再逐层导航（二级目录无法继续下钻），改为调用原生 getAudioFolders
@@ -9,6 +9,7 @@ import { Modal, ScrollView, TouchableOpacity, View, Pressable, useWindowDimensio
 // 注意：createStyle 等工具函数必须显式导入（v31 崩溃教训）
 import CheckBox from '@/components/common/CheckBox'
 import Text from '@/components/common/Text'
+import { Icon } from '@/components/common/Icon'
 import { useI18n } from '@/lang'
 import { useTheme } from '@/store/theme/hook'
 import { createStyle } from '@/utils/tools'
@@ -107,17 +108,21 @@ export default memo(({ visible, excluded, onClose }: {
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
-      {/* 【v52】点弹窗外（遮罩）自动关闭并保存当前勾选 */}
-      <TouchableOpacity style={styles.mask} activeOpacity={1} onPress={handleClose}>
-        {/* 【v64】点弹窗内部不关闭：用 Pressable 空 onPress 吃掉点击（阻止冒泡到 mask）。
-            不能用 onStartShouldSetResponder——它会死占 JS 响应者，导致路径文字处滚动失效
-            （只有 CheckBox 这类会自动让位给滚动的 Pressable 附近才能滚） */}
-        <Pressable style={{ ...styles.dialog, height: winH * 0.8, backgroundColor: theme['c-main-background'] }} onPress={() => {}}>
+      {/* 【v65】不再点框外关闭（改右上角关闭图标）——mask/dialog 都用普通 View，
+          彻底去掉触摸拦截层，ScrollView 全区域滚动恢复正常 */}
+      <View style={styles.mask}>
+        <View style={{ ...styles.dialog, height: winH * 0.8, backgroundColor: theme['c-main-background'] }}>
           <View style={styles.titleRow}>
             <Text style={{ ...styles.title, color: theme['c-font'] }}>{t('local_music_pick_folder')}</Text>
-            <Text style={{ ...styles.count, color: theme['c-font-label'] }}>
-              {t('local_music_folder_selected', { n: folders?.length ? folders.length - excludedSet.size : 0 })}
-            </Text>
+            <View style={styles.titleRight}>
+              <Text style={{ ...styles.count, color: theme['c-font-label'] }}>
+                {t('local_music_folder_selected', { n: folders?.length ? folders.length - excludedSet.size : 0 })}
+              </Text>
+              {/* 【v65】右上角关闭图标（替代点框外关闭） */}
+              <TouchableOpacity style={styles.closeBtn} onPress={handleClose} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <Icon name="close" size={16} color={theme['c-font-label']} />
+              </TouchableOpacity>
+            </View>
           </View>
           <Text style={{ ...styles.tip, color: theme['c-font-label'] }}>{t('local_music_folder_tip')}</Text>
 
@@ -152,8 +157,8 @@ export default memo(({ visible, excluded, onClose }: {
               <Text style={{ color: confirmFont }}>{t('confirm')}</Text>
             </TouchableOpacity>
           </View>
-        </Pressable>
-      </TouchableOpacity>
+        </View>
+      </View>
     </Modal>
   )
 })
@@ -177,6 +182,15 @@ const styles = createStyle({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  titleRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  closeBtn: {
+    paddingLeft: 4,
+    paddingRight: 2,
   },
   title: {
     fontSize: 16,
