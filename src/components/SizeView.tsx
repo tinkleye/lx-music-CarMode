@@ -29,7 +29,19 @@ export default memo(() => {
   const sizeRef = useRef([0, 0])
   const dimensionsChangedRef = useRef(true)
   const handleLayout = useCallback(({ nativeEvent: { layout } }: LayoutChangeEvent | { nativeEvent: { layout: { width: number, height: number } } }) => {
-    // console.log('handleLayout')
+    // 【v71 修复】旋转屏幕后动态背景/弹窗背景只盖住半个屏幕：
+    // 原逻辑用 dimensionsChangedRef 防重复，但旋转时 onLayout（布局事件）先于
+    // Dimensions change 事件到达，此时开关还是"已处理"状态，这次布局被直接
+    // 跳过；等 change 事件晚到、把开关重新打开时，布局早已稳定，不会再有第二
+    // 次 onLayout——全局窗口尺寸快照（windowSizeTools）就永远停在旋转前的方
+    // 向，动态背景层按旧尺寸渲染，出现一块只盖住部分屏幕的灰蒙板。
+    // onLayout 本身只在视图尺寸真变化时才触发，这里改为直接同步更新快照。
+    const currentSize = windowSizeTools.getSize()
+    if (currentSize.width != layout.width || currentSize.height != layout.height) {
+      windowSizeTools.setWindowSize(layout.width, layout.height)
+    }
+
+    // 状态栏高度需要原生可见区域参与计算，保留原有的异步查询 + 防重复开关
     if (!dimensionsChangedRef.current) return
     void getWindowSize().then(size => {
       dimensionsChangedRef.current = false
@@ -40,11 +52,6 @@ export default memo(() => {
       if (currentHeightRef.current != height) {
         currentHeightRef.current = height
         setStatusbarHeight(height)
-      }
-      // console.log(layout, size)
-      const currentSize = windowSizeTools.getSize()
-      if (currentSize.width != layout.width || currentSize.height != layout.height) {
-        windowSizeTools.setWindowSize(layout.width, layout.height)
       }
     })
   }, [])
