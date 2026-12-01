@@ -106,53 +106,57 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
 
   return (
     <View style={styles.container} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_player}>
-      <View style={styles.infoRow}>
-        <TouchableOpacity style={styles.backBtn} onPress={back} activeOpacity={0.5}>
-          <Icon name="chevron-left" size={18} color={theme['c-550']} />
-        </TouchableOpacity>
-        <View style={{ width: coverSize + peekWidth, height: coverSize, justifyContent: 'center' }}>
-          <View style={{
-            position: 'absolute',
-            left: coverSize * 0.18,
-            top: coverSize * 0.09,
-            width: coverSize * 0.82,
-            height: coverSize * 0.82,
-            borderRadius: coverSize * 0.41,
-            backgroundColor: '#26262a',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}>
+      {/* 【v74】封面区垂直居中：infoArea 占满剩余空间并居中 infoRow，
+          封面不再贴顶，也不受固定上边距限制；底部控制区保持贴底 */}
+      <View style={styles.infoArea}>
+        <View style={styles.infoRow}>
+          <TouchableOpacity style={styles.backBtn} onPress={back} activeOpacity={0.5}>
+            <Icon name="chevron-left" size={18} color={theme['c-550']} />
+          </TouchableOpacity>
+          <View style={{ width: coverSize + peekWidth, height: coverSize, justifyContent: 'center' }}>
             <View style={{
-              width: coverSize * 0.1,
-              height: coverSize * 0.1,
-              borderRadius: coverSize * 0.05,
-              backgroundColor: '#4a4a52',
-            }} />
-          </View>
-          <Animated.View ref={coverRef} style={{
-            width: coverSize,
-            height: coverSize,
-            opacity: coverAnim.opacity,
-            transform: [{ translateX: coverAnim.tx }, { translateY: coverAnim.ty }, { scale: coverAnim.scale }],
-          }}>
-            <Image url={musicInfo.pic} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_pic} style={{
+              position: 'absolute',
+              left: coverSize * 0.18,
+              top: coverSize * 0.09,
+              width: coverSize * 0.82,
+              height: coverSize * 0.82,
+              borderRadius: coverSize * 0.41,
+              backgroundColor: '#26262a',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}>
+              <View style={{
+                width: coverSize * 0.1,
+                height: coverSize * 0.1,
+                borderRadius: coverSize * 0.05,
+                backgroundColor: '#4a4a52',
+              }} />
+            </View>
+            <Animated.View ref={coverRef} style={{
               width: coverSize,
               height: coverSize,
-              borderRadius: 6,
-              elevation: coverElevation ? 4 : 0,
-            }} />
-          </Animated.View>
-        </View>
-        <View style={styles.infoText}>
-          {/* 【v56】漫游入口：横屏车机播放页没渲染 Header，单独一行放在歌名上方 */}
-          <View style={styles.roamRow}>
-            <RoamBadge size={12} />
+              opacity: coverAnim.opacity,
+              transform: [{ translateX: coverAnim.tx }, { translateY: coverAnim.ty }, { scale: coverAnim.scale }],
+            }}>
+              <Image url={musicInfo.pic} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_pic} style={{
+                width: coverSize,
+                height: coverSize,
+                borderRadius: 6,
+                elevation: coverElevation ? 4 : 0,
+              }} />
+            </Animated.View>
           </View>
-          {/* 【优化】歌名过长时不再被截断成一行：允许折成两行，超出两行才省略；
-              行高稍微收紧一点，两行时看起来更整齐。
-              原右侧的收藏星形按钮无响应已移除，歌名可用宽度因此变宽 */}
-          <Text numberOfLines={2} size={19} style={styles.songName} ellipsizeMode="tail">{musicInfo.name}</Text>
-          <Text numberOfLines={1} size={13} color={theme['c-font-label']}>{musicInfo.singer}</Text>
+          <View style={styles.infoText}>
+            {/* 【v56】漫游入口：横屏车机播放页没渲染 Header，单独一行放在歌名上方 */}
+            <View style={styles.roamRow}>
+              <RoamBadge size={12} />
+            </View>
+            {/* 【优化】歌名过长时不再被截断成一行：允许折成两行，超出两行才省略；
+                行高稍微收紧一点，两行时看起来更整齐。
+                原右侧的收藏星形按钮无响应已移除，歌名可用宽度因此变宽 */}
+            <Text numberOfLines={2} size={19} style={styles.songName} ellipsizeMode="tail">{musicInfo.name}</Text>
+            <Text numberOfLines={1} size={13} color={theme['c-font-label']}>{musicInfo.singer}</Text>
+          </View>
         </View>
       </View>
 
@@ -221,9 +225,15 @@ const styles = createStyle({
     gap: 10,
     paddingBottom: 12,
   },
+  // 【v74】封面区容器：占满控制区以外的剩余空间，把 infoRow 垂直居中
+  infoArea: {
+    flexGrow: 1,
+    flexShrink: 1,
+    justifyContent: 'center',
+  },
   infoRow: {
     flexGrow: 0,
-    flexShrink: 0,
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
   },

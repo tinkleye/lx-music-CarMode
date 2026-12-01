@@ -69,10 +69,15 @@ const findPlatformCandidate = async(songs: LX.Music.MusicInfo[], source: string)
  */
 export const probeMergeSource = async(onProgress?: ProbeProgress): Promise<Record<string, string> | null> => {
   const serial = ++probeSerial
-  const t = global.i18n.t
+  // 【修复】i18n.t 内部依赖 this（this.getMessage），不能脱钩调用，必须 bind
+  const t = global.i18n.t.bind(global.i18n)
   const activeApi = settingState.setting['common.apiSource']
   const fallbacks = getUserApiFallbacksSync().filter(id => id != activeApi)
-  const apiIds = [activeApi, ...fallbacks]
+  // 【修复】合并映射只作用于自定义音源（apisMap 注册表），内置源 id 不参与探测，
+  // 传内置 id 会因 apisMap 无此条目全部失败
+  const apiIds = [activeApi, ...fallbacks].filter(id => /^user_api/.test(id))
+
+  if (!apiIds.length) throw new Error(t('setting_basic_merge_source_no_user_api'))
 
   const songs = await getTestSongs()
   if (!songs.length) throw new Error(t('setting_basic_merge_source_no_songs'))

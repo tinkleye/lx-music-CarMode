@@ -15,7 +15,6 @@ import { requestMsg } from '@/utils/message'
 import { ensureUserApiReady } from '@/core/userApi'
 import BackgroundTimer from 'react-native-background-timer'
 import { apis, getQualityList, runWithApi, recordMergeResult } from '@/utils/musicSdk/api-source'
-import { probeAudioUrl } from './probeAudioUrl'
 
 
 const getOtherSourcePromises = new Map()
@@ -310,18 +309,8 @@ export const getOnlineOtherSourceMusicUrl = async({ musicInfos, quality, onToggl
   if (cachedUrl && !isRefresh) return { url: cachedUrl, musicInfo, quality: itemQuality, isFromCache: true }
 
   // retryedSource.includes(musicInfo.source)
-  // eslint-disable-next-line @typescript-eslint/promise-function-async
   return getMusicUrlRequest(apiId, musicInfo, itemQuality).then(({ url, type }: { url: string, type: LX.Quality }) => {
-    // 【v73 C3】跨平台候选探活：200 但实际是错误页/坏链的地址直接当失败，
-    // 继续下一个候选，避免切过去白等
-    return probeAudioUrl(url).then(alive => {
-      if (!alive) {
-        console.log('probe failed, try next candidate:', url)
-        return getOnlineOtherSourceMusicUrl({ musicInfos, quality, onToggleSource, isRefresh, retryedSource, apiId })
-      }
-      return { musicInfo, url, quality: type, isFromCache: false }
-    })
-    // eslint-disable-next-line @typescript-eslint/promise-function-async
+    return { musicInfo, url, quality: type, isFromCache: false }
   }).catch((err: any) => {
     if (err.message == requestMsg.tooManyRequests) throw err
     console.log(err)

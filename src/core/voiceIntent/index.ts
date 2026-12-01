@@ -163,7 +163,8 @@ const playPicked = (musicInfo: LX.Music.MusicInfoOnline) => {
 
 /** 【v73】换版本：在会话列表内跳过已播条目，按原优先级挑下一条 */
 const playAlternative = () => {
-  const t = global.i18n.t
+  // 【修复】i18n.t 内部依赖 this，脱钩调用会抛 TypeError，必须 bind
+  const t = global.i18n.t.bind(global.i18n)
   const session = voiceSession && (Date.now() - voiceSession.ts < SESSION_TTL_MS) ? voiceSession : null
   if (!session || !session.list.length) {
     toast(t('voice_no_more_versions'))
@@ -188,7 +189,7 @@ const playAlternative = () => {
 }
 
 const searchAndPlay = async(parsed: ParsedQuery) => {
-  const t = global.i18n.t
+  const t = global.i18n.t.bind(global.i18n)
   try {
     const list = await search(parsed.query, 1, getSearchSource())
     const picked = pickBest(list, parsed.artist, parsed.song)
