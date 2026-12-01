@@ -90,6 +90,11 @@ declare global {
        * 【v72】星途语音搜歌：监听车机语音识别日志搜歌播放
        */
       'common.voiceSearchCar': boolean
+      /**
+       * 【v73】星途语音控制：监听车机语音，响应播放控制指令
+       * （暂停/继续/下一首/上一首/换一个版本），与语音搜歌共用授权
+       */
+      'common.voiceControlCar': boolean
 
       /**
        * 主题id

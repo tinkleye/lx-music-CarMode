@@ -18,6 +18,7 @@ import IsCarMode from './IsCarMode'
 import CarUIScale from './CarUIScale'
 import OpenDriveHome from './OpenDriveHome'
 import VoiceSearchCar from './VoiceSearchCar'
+import VoiceControlCar from './VoiceControlCar'
 import IsShowBackBtn from './IsShowBackBtn'
 import IsShowExitBtn from './IsShowExitBtn'
 import DrawerLayoutPosition from './DrawerLayoutPosition'
@@ -53,6 +54,7 @@ export default memo(() => {
       {carMode ? <CarUIScale /> : null}
       {carMode ? <OpenDriveHome /> : null}
       {carMode ? <VoiceSearchCar /> : null}
+      {carMode ? <VoiceControlCar /> : null}
       <IsAlwaysKeepStatusbarHeight />
       <Theme />
       <DrawerLayoutPosition />

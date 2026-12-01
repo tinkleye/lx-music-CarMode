@@ -22,6 +22,7 @@ const defaultSetting: LX.AppSetting = {
   'common.openDriveHome': false,
   // 【v72】星途语音搜歌：监听车机语音识别日志，说"播放xxx"直接搜歌播放（默认关）
   'common.voiceSearchCar': false,
+  'common.voiceControlCar': false,
 
   'player.startupAutoPlay': false,
   'player.startupPushPlayDetailScreen': false,

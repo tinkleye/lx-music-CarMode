@@ -3,7 +3,7 @@ import playerState from '@/store/player/state'
 import searchMusicState from '@/store/search/music/state'
 import { search } from '@/core/search/music'
 import { addTempPlayList } from '@/core/player/tempPlayList'
-import { playNext } from '@/core/player/player'
+import { playNext, playPrev, play, pause } from '@/core/player/player'
 import { startRoam } from '@/core/roam'
 import { LIST_IDS } from '@/config/constant'
 import { toast } from '@/utils/tools'
@@ -18,14 +18,23 @@ import { isVoiceLogReadable, setVoiceIntentService, onVoiceIntent } from '@/util
  *   其 data.result[0] 歌名/歌手仅作辅助匹配，不直接当搜索词）
  * - 1.5 秒内同句去重；导航/空调等无播放前缀的指令不碰
  * - 空查询（"放点音乐"）→ 歌曲漫游
+ *
+ * 【v73】语音控制增强（独立开关 common.voiceControlCar）：
+ * - 播放控制：暂停/继续/下一首/上一首（不需要播放前缀，按开关分流）
+ * - 裸"播放"续播修正：有暂停中的歌先续播，没有才漫游
+ * - 换版本：语音会话记忆（结果列表+已播下标，10 分钟有效期），
+ *   "播放另一个版本/换一版/换一首"在同列表内跳过已播挑下一条
+ * - 多版本命中提示：同名版本 ≥2 时提示一次"可说：播放另一个版本"
  */
 
 interface ParsedQuery {
   artist?: string
   song?: string
-  /** 空字符串 = 空查询，触发漫游 */
+  /** 空字符串 = 空查询，触发漫游/续播 */
   query: string
 }
+
+type ControlAction = 'pause' | 'resume' | 'next' | 'prev' | 'alternative'
 
 /** 云端推荐（20051 data.result[0]），5 秒内有效，用于辅助匹配 */
 let lastCloudSong: { songName: string, singerName: string, ts: number } | null = null
@@ -42,6 +51,16 @@ const GENERIC_TAIL_WORDS = ['歌', '音乐', '歌曲', '一首歌']
 
 /** 句尾语气词 */
 const TAIL_WORDS_RE = /(?:吧|呗|啊|呀|哦|呢|哈|嘛|谢谢|辛苦了)+$/
+
+/** 【v73】控制类指令（整句匹配，仅在语音控制开关开启时比对） */
+const CONTROL_PATTERNS: Array<{ re: RegExp, action: ControlAction }> = [
+  { re: /^(?:请|帮我|给我)?(?:暂停播放|暂停一下|暂停|停止播放|停止|别放了|停一下)$/, action: 'pause' },
+  { re: /^(?:请|帮我|给我)?(?:继续播放|接着播放|接着放|恢复播放|继续)$/, action: 'resume' },
+  { re: /^(?:请|帮我|给我)?(?:切到下一首|切下一首|换下一首|下一首|下一曲)$/, action: 'next' },
+  { re: /^(?:请|帮我|给我)?(?:切回上一首|切到上一首|上一首|上一曲)$/, action: 'prev' },
+  { re: /^(?:播放)?(?:另一个版本|换一个版本|换一版|换个版本)$/, action: 'alternative' },
+  { re: /^(?:不对|不是这个|错了)?，?(?:换一首|换一个|再换一个)$/, action: 'alternative' },
+]
 
 const parseSentence = (raw: string): ParsedQuery | null => {
   const sentence = raw.trim()
@@ -64,6 +83,16 @@ const parseSentence = (raw: string): ParsedQuery | null => {
   }
   // 无"的"：整串当搜索词（"播放周杰伦" / "播放稻香"）
   return { query: rest }
+}
+
+/** 【v73】控制类指令解析（整句匹配） */
+const parseControl = (raw: string): ControlAction | null => {
+  const sentence = raw.trim().replace(TAIL_WORDS_RE, '').trim()
+  if (!sentence) return null
+  for (const { re, action } of CONTROL_PATTERNS) {
+    if (re.test(sentence)) return action
+  }
+  return null
 }
 
 const norm = (str?: string) => (str ?? '').trim().toLowerCase().replace(/\s+/g, '')
@@ -113,6 +142,51 @@ const getSearchSource = (): Parameters<typeof search>[2] => {
   return 'kw'
 }
 
+/** 【v73】语音会话：上次搜索的结果列表与已播下标，用于"换一个版本" */
+interface VoiceSession {
+  list: LX.Music.MusicInfoOnline[]
+  playedIdx: number[]
+  artist?: string
+  song?: string
+  ts: number
+}
+const SESSION_TTL_MS = 10 * 60 * 1000
+let voiceSession: VoiceSession | null = null
+/** 多版本提示：每次 App 运行提示一次 */
+let versionHintShown = false
+
+const playPicked = (musicInfo: LX.Music.MusicInfoOnline) => {
+  addTempPlayList([{ listId: LIST_IDS.PLAY_LATER, musicInfo, isTop: true }])
+  if (playerState.playMusicInfo.musicInfo) void playNext()
+  toast(global.i18n.t('voice_playing', { name: musicInfo.name, singer: musicInfo.singer }))
+}
+
+/** 【v73】换版本：在会话列表内跳过已播条目，按原优先级挑下一条 */
+const playAlternative = () => {
+  const t = global.i18n.t
+  const session = voiceSession && (Date.now() - voiceSession.ts < SESSION_TTL_MS) ? voiceSession : null
+  if (!session || !session.list.length) {
+    toast(t('voice_no_more_versions'))
+    return
+  }
+  const remaining = session.list
+    .map((musicInfo, idx) => ({ musicInfo, idx }))
+    .filter(item => !session.playedIdx.includes(item.idx))
+  if (!remaining.length) {
+    toast(t('voice_no_more_versions'))
+    return
+  }
+  const picked = pickBest(remaining.map(item => item.musicInfo), session.artist, session.song)
+  if (!picked) {
+    toast(t('voice_no_more_versions'))
+    return
+  }
+  const pickedIdx = remaining.find(item => item.musicInfo.id == picked.id)!.idx
+  session.playedIdx.push(pickedIdx)
+  session.ts = Date.now()
+  playPicked(picked)
+}
+
 const searchAndPlay = async(parsed: ParsedQuery) => {
   const t = global.i18n.t
   try {
@@ -122,15 +196,59 @@ const searchAndPlay = async(parsed: ParsedQuery) => {
       toast(t('voice_search_no_result'))
       return
     }
-    const isPlaying = !!playerState.playMusicInfo.musicInfo
-    addTempPlayList([{ listId: LIST_IDS.PLAY_LATER, musicInfo: picked, isTop: true }])
-    if (isPlaying) void playNext()
-    toast(t('voice_playing', { name: picked.name, singer: picked.singer }))
+    voiceSession = {
+      list,
+      playedIdx: [list.findIndex(m => m.id == picked.id)],
+      artist: parsed.artist,
+      song: parsed.song,
+      ts: Date.now(),
+    }
+    playPicked(picked)
+    // 【v73】同名多版本时提示一次换版本能力
+    if (!versionHintShown) {
+      const sameNameCount = list.filter(m => norm(m.name) == norm(picked.name)).length
+      if (sameNameCount >= 2) {
+        versionHintShown = true
+        setTimeout(() => {
+          toast(t('voice_version_hint'))
+        }, 2600)
+      }
+    }
   } catch (err) {
     console.log('voice search failed:', err)
     toast(t('voice_search_failed'))
   } finally {
     lastCloudSong = null
+  }
+}
+
+/** 空查询（裸"播放"/"放点音乐"）：有暂停中的歌先续播，否则漫游 */
+const handleEmptyQuery = () => {
+  if (playerState.playMusicInfo.musicInfo && !playerState.isPlay) {
+    play()
+    return
+  }
+  void startRoam()
+}
+
+/** 【v73】执行控制动作（调用前确保对应开关开启且去重已通过） */
+const executeControl = (action: ControlAction) => {
+  switch (action) {
+    case 'pause':
+      if (playerState.isPlay) void pause()
+      break
+    case 'resume':
+      if (playerState.playMusicInfo.musicInfo && !playerState.isPlay) play()
+      break
+    case 'next':
+      void playNext()
+      break
+    case 'prev':
+      void playPrev()
+      break
+    case 'alternative':
+      playAlternative()
+      break
   }
 }
 
@@ -143,15 +261,33 @@ const tryConsume = (key: string): boolean => {
 }
 
 const handleSr20055 = (sentence: string) => {
+  // 【v73】控制类指令优先（不要求播放前缀），仅控制开关开启时比对
+  if (settingState.setting['common.voiceControlCar']) {
+    const action = parseControl(sentence)
+    if (action) {
+      if (!tryConsume(sentence)) return
+      executeControl(action)
+      return
+    }
+  }
   const parsed = parseSentence(sentence)
   if (!parsed) return
   if (!tryConsume(sentence)) return
   if (!parsed.query) {
-    // 空查询："放点音乐" → 歌曲漫游
-    void startRoam()
+    // 空查询："播放"(续播)/"放点音乐"(漫游)
+    handleEmptyQuery()
     return
   }
+  if (!settingState.setting['common.voiceSearchCar']) return
   void searchAndPlay(parsed)
+}
+
+/** 【v73】20051 语义 operation → 控制动作映射（识别不到的仍丢弃） */
+const OPERATION_CONTROL_MAP: Record<string, ControlAction> = {
+  PAUSE: 'pause',
+  RESUME: 'resume',
+  NEXT: 'next',
+  PREV: 'prev',
 }
 
 const handleSr20051 = (text: string, intentJson?: string) => {
@@ -161,10 +297,21 @@ const handleSr20051 = (text: string, intentJson?: string) => {
   } catch {
     return
   }
-  // 语义过滤：只要音乐播放意图
+  // 语义过滤：只要音乐播放/控制意图
   const operation = intent?.operation ?? intent?.demand_semantic?.operation
   const service = intent?.service ?? intent?.category ?? ''
-  if (operation != 'PLAY' || !String(service).startsWith('music')) return
+  if (!String(service).startsWith('music')) return
+
+  // 【v73】控制类 operation：仅在控制开关开启时执行
+  const controlAction = operation == 'PLAY' ? null : OPERATION_CONTROL_MAP[String(operation).toUpperCase()]
+  if (controlAction) {
+    if (!settingState.setting['common.voiceControlCar']) return
+    if (!tryConsume(text)) return
+    executeControl(controlAction)
+    return
+  }
+  if (operation != 'PLAY') return
+  if (!settingState.setting['common.voiceSearchCar']) return
   if (!tryConsume(text)) return
 
   // 20051 与 20055 语义槽位兜底：intent.text 即用户原话
@@ -185,7 +332,7 @@ const handleSr20051 = (text: string, intentJson?: string) => {
   }
 
   if (!parsed.query) {
-    void startRoam()
+    handleEmptyQuery()
     return
   }
   void searchAndPlay(parsed)
@@ -195,18 +342,18 @@ let inited = false
 
 /**
  * 应用启动时挂事件监听（订阅一次，运行时按开关状态过滤）；
- * 开关已开时复检权限：通过则拉起服务，失败则提示重新授权。
+ * 开关任一开启时复检权限：通过则拉起服务，失败则提示重新授权。
  */
 export const initVoiceIntent = () => {
   if (inited) return
   inited = true
   onVoiceIntent(params => {
-    if (!settingState.setting['common.voiceSearchCar']) return
     if (params.type == 'sr20055') handleSr20055(params.text)
     else if (params.type == 'sr20051') handleSr20051(params.text, params.intent)
   })
 
-  if (settingState.setting['common.voiceSearchCar']) {
+  const setting = settingState.setting
+  if (setting['common.voiceSearchCar'] || setting['common.voiceControlCar']) {
     void isVoiceLogReadable().then(ok => {
       if (!ok) {
         toast(global.i18n.t('voice_need_grant'))
