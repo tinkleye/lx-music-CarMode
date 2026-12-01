@@ -120,3 +120,29 @@ export const requestAllFilesAccess = async() => new Promise<boolean>((resolve) =
     resolve(false)
   })
 })
+
+// 【v72】星途语音搜歌：READ_LOGS 权限检测（logcat 试读）与服务启停
+export const isVoiceLogReadable = UtilsModule.isVoiceLogReadable as () => Promise<boolean>
+
+export const setVoiceIntentService = (enable: boolean) => {
+  UtilsModule.setVoiceIntentService(enable)?.catch(() => {})
+}
+
+export interface VoiceIntentParams {
+  type: 'sr20055' | 'sr20051'
+  text: string
+  /** 20051 时的 intent JSON 字符串 */
+  intent?: string
+}
+
+export const onVoiceIntent = (handler: (params: VoiceIntentParams) => void): (() => void) => {
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+  const eventEmitter = new NativeEventEmitter(UtilsModule)
+  const eventListener = eventEmitter.addListener('voice-intent', event => {
+    handler(event as VoiceIntentParams)
+  })
+
+  return () => {
+    eventListener.remove()
+  }
+}

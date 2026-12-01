@@ -18,6 +18,7 @@ import { checkUserApiUpdates } from '@/core/userApi'
 import { initBlockRules } from '@/core/blockList'
 import { initDownloadQueue } from '@/core/downloadQueue'
 import { initRoam } from '@/core/roam'
+import { initVoiceIntent } from '@/core/voiceIntent'
 import { cheatTip, toast } from '@/utils/tools'
 
 let isFirstPush = true
@@ -73,7 +74,9 @@ export default async() => {
   await initBlockRules()
   await initDownloadQueue()
   await initRoam()
-  bootLog('Block/Download/Roam inited.')
+  // 【v72】星途语音搜歌：挂事件监听 + 开关开启时复检权限拉起服务
+  initVoiceIntent()
+  bootLog('Block/Download/Roam/Voice inited.')
 
   void initSync(setting)
   bootLog('Sync inited.')

@@ -87,6 +87,11 @@ declare global {
       'common.openDriveHome': boolean
 
       /**
+       * 【v72】星途语音搜歌：监听车机语音识别日志搜歌播放
+       */
+      'common.voiceSearchCar': boolean
+
+      /**
        * 主题id
        */
       'theme.id': string

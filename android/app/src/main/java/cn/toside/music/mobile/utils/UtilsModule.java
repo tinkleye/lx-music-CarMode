@@ -32,7 +32,9 @@ import com.facebook.react.bridge.WritableArray;
 import com.facebook.react.bridge.WritableMap;
 import com.facebook.react.bridge.WritableNativeArray;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.InputStreamReader;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -48,6 +50,7 @@ public class UtilsModule extends ReactContextBaseJavaModule {
     this.reactContext = reactContext;
     utilsEvent = new UtilsEvent(reactContext);
     registerScreenBroadcastReceiver();
+    registerVoiceIntentReceiver();
   }
 
   @Override
@@ -100,6 +103,24 @@ public class UtilsModule extends ReactContextBaseJavaModule {
     };
 
     reactContext.registerReceiver(screenOnOffReceiver, theFilter);
+  }
+
+  /**
+   * 【v72】接收 VoiceIntentService 的应用内广播，转发给 JS（voice-intent 事件）。
+   */
+  private void registerVoiceIntentReceiver() {
+    IntentFilter filter = new IntentFilter(VoiceIntentService.ACTION_INTENT);
+    BroadcastReceiver voiceReceiver = new BroadcastReceiver() {
+      @Override
+      public void onReceive(Context context, Intent intent) {
+        WritableMap params = Arguments.createMap();
+        params.putString("type", intent.getStringExtra("type"));
+        params.putString("text", intent.getStringExtra("text"));
+        params.putString("intent", intent.getStringExtra("intent"));
+        utilsEvent.sendEvent(utilsEvent.VOICE_INTENT, params);
+      }
+    };
+    reactContext.registerReceiver(voiceReceiver, filter);
   }
 
   /**
@@ -452,6 +473,52 @@ public class UtilsModule extends ReactContextBaseJavaModule {
         promise.reject("ERROR", e);
       }
     }).start();
+  }
+
+  /**
+   * 【v72】检测 READ_LOGS 是否已授权（READ_LOGS 非运行时权限，只能由
+   * 车机助手等第三方工具 / adb 通过 pm grant 授予）。
+   * 实测方式：尝试 logcat -d 读几行，能读到日志即视为已授权。
+   */
+  @ReactMethod
+  public void isVoiceLogReadable(final Promise promise) {
+    new Thread(() -> {
+      boolean granted = false;
+      try {
+        Process p = Runtime.getRuntime().exec(new String[]{"logcat", "-d", "-t", "10"});
+        BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()));
+        int lines = 0;
+        while (reader.readLine() != null) {
+          lines++;
+          if (lines >= 5) break;
+        }
+        reader.close();
+        p.waitFor();
+        granted = lines >= 5;
+      } catch (Exception e) {
+        Log.w("Utils", "isVoiceLogReadable failed", e);
+      }
+      promise.resolve(granted);
+    }).start();
+  }
+
+  /**
+   * 【v72】启/停星途语音搜歌前台服务。
+   */
+  @ReactMethod
+  public void setVoiceIntentService(boolean enable, Promise promise) {
+    try {
+      Intent intent = new Intent(reactContext, VoiceIntentService.class);
+      if (enable) {
+        if (Build.VERSION.SDK_INT >= 26) reactContext.startForegroundService(intent);
+        else reactContext.startService(intent);
+      } else {
+        reactContext.stopService(intent);
+      }
+      promise.resolve(true);
+    } catch (Exception e) {
+      promise.reject("Utils", "setVoiceIntentService failed", e);
+    }
   }
 }
 

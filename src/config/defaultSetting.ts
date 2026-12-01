@@ -1,5 +1,7 @@
 const defaultSetting: LX.AppSetting = {
-  version: '2.1',
+  // 【v72】2.1 → 2.2：让「强制关音频卸载」的迁移只在老配置升级时跑一次
+  // （同上游 1.9.4 修复：2.1 时该迁移每次启动都会执行，用户手动开的卸载会被关回）
+  version: '2.2',
   // 【v42】跟随系统亮、暗模式切换主题：新安装默认开启
   'common.isAutoTheme': true,
   'common.langId': null,
@@ -18,6 +20,8 @@ const defaultSetting: LX.AppSetting = {
   // 【改造】启动时自动检查自定义源更新
   'common.autoUpdateUserApi': true,
   'common.openDriveHome': false,
+  // 【v72】星途语音搜歌：监听车机语音识别日志，说"播放xxx"直接搜歌播放（默认关）
+  'common.voiceSearchCar': false,
 
   'player.startupAutoPlay': false,
   'player.startupPushPlayDetailScreen': false,

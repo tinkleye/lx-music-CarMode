@@ -15,6 +15,11 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 【v72】星途语音搜歌：读取系统日志中讯飞语音识别结果。
+         READ_LOGS 非运行时权限，需 adb / 车机助手等第三方工具 pm grant 授权 -->
+    <uses-permission android:name="android.permission.READ_LOGS"
+      tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 
     <application
       android:name=".MainApplication"
@@ -98,6 +103,11 @@
           <data android:pathSuffix=".lxmc" tools:targetApi="s" />
         </intent-filter>
       </activity>
+
+      <!-- 【v72】星途语音搜歌：logcat 监听前台服务 -->
+      <service
+        android:name=".utils.VoiceIntentService"
+        android:exported="false" />
 
       <!-- Define a FileProvider for API24+ -->
       <!-- note this is the authority name used by other modules like rn-fetch-blob, easy to have conflicts -->
