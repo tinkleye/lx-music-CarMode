@@ -92,8 +92,23 @@ export default memo(({ componentId }: { componentId: string }) => {
   if (carMode) {
     // 【改造】车机模式：左侧常驻导航栏 + 播放区 + 歌词
     // 左栏：默认显示封面(黑胶)/歌名/进度条/大播放按钮，点「播放列表」按钮时换成当前播放队列
+    // 【v73】封面「扣减法」自适应：按车机高度精确算封面可用空间，
+    // 控制区贴底（见 CarPlayer bottomBlock），中间自然留白。
+    // 列高构成：infoRow(=coverSize) + gap + progress(46) + gap + controls(bigPlay) + gap + subRow(28) + 底部预留
     const contentH = winHeight - statusBarHeight - HEADER_HEIGHT
-    const coverSize = Math.min(contentH * 0.32, winWidth * 0.15, 300)
+    const GAP = 10
+    const PROGRESS_H = 46
+    const SUBROW_H = 28
+    const BOTTOM_PAD = 12
+    const bigPlayOf = (cover: number) => Math.max(Math.min(cover * 0.5, 140), 64)
+    const budget = contentH - (GAP * 3 + PROGRESS_H + SUBROW_H + BOTTOM_PAD)
+    // 大播放键 = cover*0.5（在 64~140 clamp 内时，cover = budget/1.5）
+    let coverSize = budget / 1.5
+    if (coverSize * 0.5 < 64) coverSize = budget - 64
+    else if (coverSize * 0.5 > 140) coverSize = budget - 140
+    coverSize = Math.min(coverSize, winWidth * 0.18, 340)
+    // 极矮屏兜底：不低于 min(160, 内容高*25%)，保证不溢出也不至于看不见
+    coverSize = Math.max(coverSize, Math.min(160, contentH * 0.25))
     return (
       <PageContent>
         <StatusBar />
@@ -165,7 +180,7 @@ const styles = createStyle({
     width: '46%',
     flexGrow: 0,
     flexShrink: 0,
-    paddingBottom: 10,
+    // 【v73】底部预留改由 CarPlayer 内 bottomBlock(paddingBottom 12) 负责
     // 【优化】当前播放列表左滑退出时，面板会往左滑到导航栏上方，
     // 文字叠在导航栏图标上很难看；这里裁掉超出本栏的部分
     overflow: 'hidden',

@@ -100,7 +100,8 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
 
   // 黑胶唱片从封面右侧露出的宽度
   const peekWidth = coverSize * 0.18
-  const bigPlaySize = Math.max(Math.min(coverSize * 0.5, 120), 64)
+  // 【v73】大播放键上限 120→140，随封面扣减法放大
+  const bigPlaySize = Math.max(Math.min(coverSize * 0.5, 140), 64)
   const sideBtnSize = bigPlaySize * 0.55
 
   return (
@@ -155,44 +156,48 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
         </View>
       </View>
 
-      <View style={styles.progressWrap}>
-        <View style={styles.progress}>
-          <CarProgress />
+      {/* 【v73】控制区贴底：进度条+控制行+功能行包进底部容器，
+          marginTop auto 推到底缘，底部留 12px；封面与控制区之间自然留白 */}
+      <View style={styles.bottomBlock}>
+        <View style={styles.progressWrap}>
+          <View style={styles.progress}>
+            <CarProgress />
+          </View>
+          <View style={styles.timeRow}>
+            <TimeText timeStr={nowPlayTimeStr} />
+            <TimeText timeStr={maxPlayTimeStr} />
+          </View>
         </View>
-        <View style={styles.timeRow}>
-          <TimeText timeStr={nowPlayTimeStr} />
-          <TimeText timeStr={maxPlayTimeStr} />
+
+        <View style={styles.controlsRow}>
+          <PlayModeBtn />
+          <TouchableOpacity style={{ ...styles.cotrolBtn, width: sideBtnSize, height: sideBtnSize }} activeOpacity={0.5} onPress={handlePlayPrev}>
+            <Icon name="prevMusic" color={theme['c-button-font']} rawSize={sideBtnSize * 0.7} />
+          </TouchableOpacity>
+          {/* 【修正】原来底色用 c-primary、图标用 c-button-font，两者其实是同一个主色，
+              导致绿底绿图标看不见。改为实心主色底 + 页面背景色图标（浅色主题即白图标、
+              深色主题即深色图标），保证任何主题下都能看清播放/暂停状态 */}
+          <TouchableOpacity style={{ ...styles.cotrolBtn, width: bigPlaySize, height: bigPlaySize, borderRadius: bigPlaySize / 2, backgroundColor: theme['c-primary'] }} activeOpacity={0.7} onPress={handleTogglePlay}>
+            <Icon name={isPlay ? 'pause' : 'play'} color={theme['c-content-background']} rawSize={bigPlaySize * 0.5} />
+          </TouchableOpacity>
+          <TouchableOpacity style={{ ...styles.cotrolBtn, width: sideBtnSize, height: sideBtnSize }} activeOpacity={0.5} onPress={handlePlayNext}>
+            <Icon name="nextMusic" color={theme['c-button-font']} rawSize={sideBtnSize * 0.7} />
+          </TouchableOpacity>
+          {/* 【改造】当前播放列表：点击后在左栏显示队列，10 秒无操作自动返回；
+              【v56】图标颜色改与循环按钮一致（c-550）；
+              【v58】改用与循环按钮相同的 Btn 组件，尺寸/粗细一致 */}
+          <Btn icon="menu" onPress={onShowPlayList} />
         </View>
-      </View>
 
-      <View style={styles.controlsRow}>
-        <PlayModeBtn />
-        <TouchableOpacity style={{ ...styles.cotrolBtn, width: sideBtnSize, height: sideBtnSize }} activeOpacity={0.5} onPress={handlePlayPrev}>
-          <Icon name="prevMusic" color={theme['c-button-font']} rawSize={sideBtnSize * 0.7} />
-        </TouchableOpacity>
-        {/* 【修正】原来底色用 c-primary、图标用 c-button-font，两者其实是同一个主色，
-            导致绿底绿图标看不见。改为实心主色底 + 页面背景色图标（浅色主题即白图标、
-            深色主题即深色图标），保证任何主题下都能看清播放/暂停状态 */}
-        <TouchableOpacity style={{ ...styles.cotrolBtn, width: bigPlaySize, height: bigPlaySize, borderRadius: bigPlaySize / 2, backgroundColor: theme['c-primary'] }} activeOpacity={0.7} onPress={handleTogglePlay}>
-          <Icon name={isPlay ? 'pause' : 'play'} color={theme['c-content-background']} rawSize={bigPlaySize * 0.5} />
-        </TouchableOpacity>
-        <TouchableOpacity style={{ ...styles.cotrolBtn, width: sideBtnSize, height: sideBtnSize }} activeOpacity={0.5} onPress={handlePlayNext}>
-          <Icon name="nextMusic" color={theme['c-button-font']} rawSize={sideBtnSize * 0.7} />
-        </TouchableOpacity>
-        {/* 【改造】当前播放列表：点击后在左栏显示队列，10 秒无操作自动返回；
-            【v56】图标颜色改与循环按钮一致（c-550）；
-            【v58】改用与循环按钮相同的 Btn 组件，尺寸/粗细一致 */}
-        <Btn icon="menu" onPress={onShowPlayList} />
-      </View>
-
-      <View style={styles.subRow}>
-        <TimeoutExitBtn />
-        <MusicAddBtn />
-        <CommentBtn />
-        <DesktopLyricBtn />
-        {/* 【v51】屏蔽歌手图标放到歌词按钮右边 */}
-        <BlockSingerBtn size={20} />
-        <Btn icon="slider" onPress={showSetting} />
+        <View style={styles.subRow}>
+          <TimeoutExitBtn />
+          <MusicAddBtn />
+          <CommentBtn />
+          <DesktopLyricBtn />
+          {/* 【v51】屏蔽歌手图标放到歌词按钮右边 */}
+          <BlockSingerBtn size={20} />
+          <Btn icon="slider" onPress={showSetting} />
+        </View>
       </View>
       <SettingPopup ref={popupRef} position="left" direction="horizontal" />
     </View>
@@ -202,10 +207,19 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
 const styles = createStyle({
   container: {
     flex: 1,
-    justifyContent: 'center',
+    // 【v73】控制区贴底布局：不再整体垂直居中，底部容器 marginTop auto 推到底
+    justifyContent: 'flex-start',
     gap: 10,
     paddingLeft: 12,
     paddingRight: 16,
+  },
+  // 【v73】底部贴底区块：进度条+控制行+功能行
+  bottomBlock: {
+    flexGrow: 0,
+    flexShrink: 0,
+    marginTop: 'auto',
+    gap: 10,
+    paddingBottom: 12,
   },
   infoRow: {
     flexGrow: 0,
