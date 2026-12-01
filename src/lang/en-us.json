@@ -500,6 +500,8 @@
   "block_singer_done_tip": "Artist \"{singer}\" blocked",
   "player__url_fallback_quality": "Playback failed. Trying {quality}",
   "player__url_fallback_done": "Switched to {quality}",
+  "player__url_reserve_switch": "Playback failed. Switching to backup URL",
+  "player__url_reserve_done": "Switched to backup URL",
   "roam_title": "Music Roam",
   "roam_mode_tip": "Pick songs randomly based on your taste: higher preference share sounds familiar, lower share helps you discover new music.",
   "roam_mode_conservative": "Conservative (80% preferred)",

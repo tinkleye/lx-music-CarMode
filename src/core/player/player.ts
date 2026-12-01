@@ -31,6 +31,7 @@ import { addListMusics, removeListMusics } from '@/core/list'
 import { addDislikeInfo } from '@/core/dislikeList'
 import { isBlockedMusic, addBlockSinger } from '@/core/blockList'
 import { getMusicQualityFallback, clearQualityFallback } from '@/core/music/qualityFallback'
+import { takeReserveUrl } from '@/core/music/urlReserve'
 
 // import { checkMusicFileAvailable } from '@renderer/utils/music'
 
@@ -153,6 +154,14 @@ export const setMusicUrl = (musicInfo: LX.Music.MusicInfo | LX.Download.ListItem
     setResource(musicInfo, url, playerState.progress.nowPlayTime)
   }).catch((err: any) => {
     console.log(err)
+    // 【v73 C1】备胎池秒切：预热/取址中途存下的探活备用地址直接顶上
+    const reserveUrl = takeReserveUrl(musicInfo.id)
+    if (reserveUrl) {
+      setStatusText(global.i18n.t('player__url_reserve_switch'))
+      setResource(musicInfo, reserveUrl, playerState.progress.nowPlayTime)
+      toast(global.i18n.t('player__url_reserve_done'))
+      return
+    }
     // 【v42】播放失败自动恢复：重试链走完仍失败，降一档音质再试一次；
     // 降级成功直接续播，仍失败才走原有的错误提示 + 5 秒后自动下一曲
     const fallbackQuality = getMusicQualityFallback(musicInfo)

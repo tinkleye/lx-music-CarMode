@@ -19,6 +19,7 @@ import { initBlockRules } from '@/core/blockList'
 import { initDownloadQueue } from '@/core/downloadQueue'
 import { initRoam } from '@/core/roam'
 import { initVoiceIntent } from '@/core/voiceIntent'
+import initDurationGuard from '@/core/music/durationGuard'
 import { cheatTip, toast } from '@/utils/tools'
 
 let isFirstPush = true
@@ -76,7 +77,9 @@ export default async() => {
   await initRoam()
   // 【v72】星途语音搜歌：挂事件监听 + 开关开启时复检权限拉起服务
   initVoiceIntent()
-  bootLog('Block/Download/Roam/Voice inited.')
+  // 【v73】短音频拉黑：试听片段自动刷新换源
+  initDurationGuard()
+  bootLog('Block/Download/Roam/Voice/Guard inited.')
 
   void initSync(setting)
   bootLog('Sync inited.')
