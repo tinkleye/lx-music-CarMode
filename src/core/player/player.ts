@@ -32,6 +32,7 @@ import { addDislikeInfo } from '@/core/dislikeList'
 import { isBlockedMusic, addBlockSinger } from '@/core/blockList'
 import { getMusicQualityFallback, clearQualityFallback } from '@/core/music/qualityFallback'
 import { takeReserveUrl } from '@/core/music/urlReserve'
+import { warmupReserveFor } from '@/core/music/urlWarmup'
 
 // import { checkMusicFileAvailable } from '@renderer/utils/music'
 
@@ -152,6 +153,8 @@ export const setMusicUrl = (musicInfo: LX.Music.MusicInfo | LX.Download.ListItem
     if (!url) return
     clearQualityFallback(musicInfo)
     setResource(musicInfo, url, playerState.progress.nowPlayTime)
+    // 【v73 C2】播放成功后后台预热备胎（代次保护，切歌自动作废旧任务）
+    void warmupReserveFor(musicInfo)
   }).catch((err: any) => {
     console.log(err)
     // 【v73 C1】备胎池秒切：预热/取址中途存下的探活备用地址直接顶上

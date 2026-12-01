@@ -86,8 +86,8 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
       <View style={styles.content}>
         <CheckBoxItem
           check={checked}
-          label={t(labelKey)}
-          helpDesc={t(descKey)}
+          label={t(labelKey as Parameters<typeof t>[0])}
+          helpDesc={t(descKey as Parameters<typeof t>[0])}
           onChange={handleChange} />
       </View>
       <Dialog ref={dialogRef} title={t('setting_basic_voice_search_car_dialog_title')}>
