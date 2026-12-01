@@ -14,7 +14,7 @@ import { state as userApiState } from '@/store/userApi'
 import { requestMsg } from '@/utils/message'
 import { ensureUserApiReady } from '@/core/userApi'
 import BackgroundTimer from 'react-native-background-timer'
-import { apis, getQualityList, runWithApi } from '@/utils/musicSdk/api-source'
+import { apis, getQualityList, runWithApi, recordMergeResult } from '@/utils/musicSdk/api-source'
 import { probeAudioUrl } from './probeAudioUrl'
 
 
@@ -259,11 +259,17 @@ const getPlayQualityWithApi = (apiId: string, highQuality: LX.Quality, musicInfo
  */
 const getMusicUrlRequest = (apiId: string | null, musicInfo: LX.Music.MusicInfoOnline, quality: LX.Quality) => {
   const run = () => musicSdk[musicInfo.source].getMusicUrl(toOldMusicInfo(musicInfo), quality).promise
+  let req: Promise<{ url: string, type: LX.Quality }>
   try {
-    return apiId ? runWithApi(apiId, run) : run()
+    req = apiId ? runWithApi(apiId, run) : run()
   } catch (err: any) {
     return Promise.reject(err)
   }
+  // 【v73 C4】合并模式下记录各平台源成败：连续失败由 api-source 自动剔除映射回落主源
+  if (!apiId && settingState.setting['source.mergeMode'] == 'merged') {
+    req.then(() => recordMergeResult(musicInfo.source, true)).catch(() => recordMergeResult(musicInfo.source, false)).catch(() => {})
+  }
+  return req
 }
 
 export const getOnlineOtherSourceMusicUrl = async({ musicInfos, quality, onToggleSource, isRefresh, retryedSource = [], apiId = null }: {

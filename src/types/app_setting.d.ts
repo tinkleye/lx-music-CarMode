@@ -95,6 +95,10 @@ declare global {
        * （暂停/继续/下一首/上一首/换一个版本），与语音搜歌共用授权
        */
       'common.voiceControlCar': boolean
+      /**
+       * 【v73 C4】合并优质源模式：off / merged
+       */
+      'source.mergeMode': string
 
       /**
        * 主题id

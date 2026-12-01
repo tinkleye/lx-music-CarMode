@@ -20,6 +20,7 @@ import { initDownloadQueue } from '@/core/downloadQueue'
 import { initRoam } from '@/core/roam'
 import { initVoiceIntent } from '@/core/voiceIntent'
 import initDurationGuard from '@/core/music/durationGuard'
+import { initMergeMap } from '@/utils/musicSdk/api-source'
 import { cheatTip, toast } from '@/utils/tools'
 
 let isFirstPush = true
@@ -58,6 +59,10 @@ export default async() => {
 
   await initUserApi(setting)
   bootLog('User Api inited.')
+
+  // 【v73 C4】恢复合并优质源映射（持久化）
+  await initMergeMap()
+  bootLog('Merge map inited.')
 
   setApiSource(setting['common.apiSource'])
   bootLog('Api inited.')

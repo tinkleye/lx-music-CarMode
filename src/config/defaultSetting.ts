@@ -23,6 +23,8 @@ const defaultSetting: LX.AppSetting = {
   // 【v72】星途语音搜歌：监听车机语音识别日志，说"播放xxx"直接搜歌播放（默认关）
   'common.voiceSearchCar': false,
   'common.voiceControlCar': false,
+  // 【v73 C4】合并优质源模式：off（默认，行为同旧版）/ merged（按平台映射走合并源）
+  'source.mergeMode': 'off',
 
   'player.startupAutoPlay': false,
   'player.startupPushPlayDetailScreen': false,

@@ -4,6 +4,7 @@ import Theme from '../Theme'
 import Section from '../../components/Section'
 import Source from './Source'
 import SourceName from './SourceName'
+import MergeSourceCard from './MergeSourceCard'
 import Language from './Language'
 import FontSize from './FontSize'
 import ShareType from './ShareType'
@@ -63,6 +64,8 @@ export default memo(() => {
       <ShareType />
       <Source />
       <SourceName />
+      {/* 【v73 C4】合并优质源卡片 */}
+      <MergeSourceCard />
     </Section>
   )
 })
