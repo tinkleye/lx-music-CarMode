@@ -31,6 +31,8 @@ export default memo(() => {
   const [probing, setProbing] = useState(false)
   const [progressText, setProgressText] = useState('')
   const [status, setStatus] = useState(getMergeStatus())
+  // 【v75】最近一次探测中无结果平台的原因（平台 → 已 i18n 的原因）
+  const [probeDetail, setProbeDetail] = useState<Record<string, string>>({})
 
   const refreshStatus = () => {
     setStatus(getMergeStatus())
@@ -40,9 +42,10 @@ export default memo(() => {
     setProbing(true)
     setProgressText('')
     try {
-      const map = await probeMergeSource(setProgressText)
-      if (map == null) return // 已取消
-      await applyMergeResult(map)
+      const result = await probeMergeSource(setProgressText)
+      if (result == null) return // 已取消
+      await applyMergeResult(result.map)
+      setProbeDetail(result.detail)
       toast(t('setting_basic_merge_source_done'))
     } catch (err) {
       toast(t('setting_basic_merge_source_probe_fail'))
@@ -69,6 +72,8 @@ export default memo(() => {
     userApiState.list.find(api => api.id == apiId)?.name ?? apiId
 
   const isMerged = mergeMode == 'merged' && Object.keys(status.map).length > 0
+  // 【v75】无映射的平台若带探测原因则逐条显示；既无映射也无原因时才显示"未合并"兜底文案
+  const detailRows = MERGE_PLATFORMS.filter(source => !status.map[source] && probeDetail[source])
 
   return (
     <SubTitle title={t('setting_basic_merge_source_title')}>
@@ -78,7 +83,16 @@ export default memo(() => {
           isMerged
             ? MERGE_PLATFORMS.map(source => {
                 const apiId = status.map[source]
-                if (!apiId) return null
+                if (!apiId) {
+                  // 【v75】探测中无结果的平台显示明确原因
+                  const reason = probeDetail[source]
+                  if (!reason) return null
+                  return (
+                    <Text key={source} style={styles.platformRow} size={13} color={theme['c-500']}>
+                      {platformName(source)}：{reason}
+                    </Text>
+                  )
+                }
                 return (
                   <Text key={source} style={styles.platformRow} size={13}>
                     {platformName(source)} → {apiLabel(apiId)}
@@ -90,7 +104,13 @@ export default memo(() => {
                   </Text>
                 )
               })
-            : <Text style={styles.platformRow} size={13}>{t('setting_basic_merge_source_off_status')}</Text>
+            : detailRows.length
+              ? detailRows.map(source => (
+                  <Text key={source} style={styles.platformRow} size={13} color={theme['c-500']}>
+                    {platformName(source)}：{probeDetail[source]}
+                  </Text>
+                ))
+              : <Text style={styles.platformRow} size={13}>{t('setting_basic_merge_source_off_status')}</Text>
         }
         {
           probing

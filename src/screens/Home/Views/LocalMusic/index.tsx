@@ -22,8 +22,10 @@ import { LOCAL_LIST_ID, scanLocalMusic, type ScanResult, type ScanProgress } fro
 import { getListMusics } from '@/utils/listManage'
 import { getLocalScanExcluded, saveLocalScanExcluded } from '@/utils/data'
 import { playList } from '@/core/player/player'
+import playerState from '@/store/player/state'
+import { setGroupQueue } from '@/core/player/groupQueue'
 import MusicList from '../Mylist/MusicList'
-import GroupView, { type GroupBy } from './GroupView'
+import GroupView, { type GroupBy, type GroupEntry } from './GroupView'
 import FolderPickerModal from './FolderPickerModal'
 import DownloadPage from '@/components/DownloadPage'
 
@@ -173,8 +175,16 @@ export default () => {
     }
   }, [handleScan, showStatus, t])
 
-  const handlePlay = useCallback((index: number) => {
-    void playList(LOCAL_LIST_ID, index)
+  // 【v75】分组专属列表里点歌：播放队列只含该分组歌曲，播完接本组下一首。
+  // playList 入口会清空分组队列，所以队列在播放请求发出后写入；
+  // 若播放的确实是被点的这首歌才写入（防止快速连点时挂错队列）。
+  const handlePlaySongs = useCallback(async(entries: GroupEntry[], startIndex: number) => {
+    const startEntry = entries[startIndex]
+    if (!startEntry) return
+    await playList(LOCAL_LIST_ID, startEntry.index)
+    if (playerState.playMusicInfo.musicInfo?.id == startEntry.info.id) {
+      setGroupQueue(entries.map(e => e.info), LOCAL_LIST_ID)
+    }
   }, [])
 
   const handleFoldersConfirm = useCallback((excluded: string[]) => {
@@ -195,7 +205,7 @@ export default () => {
       <GroupView
         musics={musics}
         groupBy={viewMode}
-        onPlay={handlePlay}
+        onPlaySongs={handlePlaySongs}
         paged={isLandscape}
         numColumns={listColumns} />
     )

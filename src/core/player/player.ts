@@ -31,6 +31,7 @@ import { addListMusics, removeListMusics } from '@/core/list'
 import { addDislikeInfo } from '@/core/dislikeList'
 import { isBlockedMusic, addBlockSinger } from '@/core/blockList'
 import { getMusicQualityFallback, clearQualityFallback } from '@/core/music/qualityFallback'
+import { getGroupQueueNextInfo, clearGroupQueue } from './groupQueue'
 
 // import { checkMusicFileAvailable } from '@renderer/utils/music'
 
@@ -319,6 +320,7 @@ const handlePlay = async() => {
  */
 export const playListById = async(listId: string, id: string) => {
   const prevListId = playerState.playInfo.playerListId
+  clearGroupQueue() // 【v75】切列表播放时退出分组队列
   setPlayListId(listId)
   const musicInfo = getList(listId).find(m => m.id == id)
   if (!musicInfo) return
@@ -335,6 +337,7 @@ export const playListById = async(listId: string, id: string) => {
  */
 export const playList = async(listId: string, index: number) => {
   const prevListId = playerState.playInfo.playerListId
+  clearGroupQueue() // 【v75】切列表播放时退出分组队列
   setPlayListId(listId)
   setPlayMusicInfo(listId, getList(listId)[index])
   if (settingState.setting['player.isAutoCleanPlayedList'] || prevListId != listId) clearPlayedList()
@@ -368,6 +371,10 @@ export const getNextPlayMusicInfo = async(): Promise<LX.Player.PlayMusicInfo | n
   }
 
   if (playerState.playMusicInfo.musicInfo == null) return null
+
+  // 【v75】分组队列激活时优先在本组内取下一首（歌手/专辑/文件夹专属列表）
+  const groupNext = getGroupQueueNextInfo()
+  if (groupNext !== undefined) return groupNext
 
   if (randomNextMusicInfo.info) return randomNextMusicInfo.info
 
@@ -460,6 +467,14 @@ export const playNext = async(isAutoToggle = false): Promise<void> => {
     const playMusicInfo = playerState.tempPlayList[0]
     removeTempPlayList(0)
     await handlePlayNext(playMusicInfo)
+    return
+  }
+
+  // 【v75】分组队列激活时在本组内切换下一首，播完不串到其他分组
+  const groupNext = getGroupQueueNextInfo()
+  if (groupNext !== undefined) {
+    if (!groupNext) return handleToggleStop()
+    await handlePlayNext(groupNext)
     return
   }
 

@@ -2,12 +2,17 @@ import { useMemo, useState } from 'react'
 import { ScrollView, TouchableOpacity, View } from 'react-native'
 
 // 【v33】本地音乐分组视图：专辑 / 歌手 / 文件夹 三种分组方式。
-// 数据源固定为本地音乐列表，点击歌曲按其在完整列表中的原始位置播放。
-// 【v37】横屏翻页模式（paged=true）：分组+歌曲拍平成等高行，用 CarPagedList
-// 左右翻页展示（行驶中不适合上下滑动）；竖屏保持原来的纵向 ScrollView + 展开/收起。
-// 【v38】视觉统一：分组头显示分组图标（专辑=album 唱片 / 歌手=leaderboard / 文件夹=sd-card）
-// 与「N 首」数量，去掉展开三角指示；歌曲行显示组内数字序号，
-// 正在播放的那首序号变播放三角 + 主题色高亮（竖屏横屏一致）。
+// 【v75】重构：点分组**进入专属列表**（只显示该分组的歌曲，带返回），
+// 不再是原地展开——其他分组的行不再混在旁边。
+// 配合 player 的分组队列（groupQueue），在本页点歌后播完自动接本组下一首。
+// 【v75】分组规则增强：
+// - 歌手名归一化：多歌手合唱（"A/B"、"A、B"、"A feat. B" 等）拆分，每个歌手名下都有该歌
+// - 组内歌曲按名称排序（原来按扫描顺序，看起来乱）
+// - 同名文件夹消歧：标签后附加父目录名
+// - "未知歌手/未知专辑/根目录"排最后
+// 【v37】横屏翻页模式（paged=true）：用 CarPagedList 左右翻页展示；竖屏纵向 ScrollView。
+// 【v38】视觉统一：分组图标（专辑=album / 歌手=leaderboard / 文件夹=sd-card）+「N 首」数量，
+// 歌曲行组内序号，正在播放的那首序号变播放三角 + 主题色高亮。
 // 注意：createStyle 等工具函数必须显式导入（v31 崩溃教训）
 import { Icon } from '@/components/common/Icon'
 import Text from '@/components/common/Text'
@@ -29,19 +34,27 @@ const GROUP_ICONS: Record<GroupBy, GroupIconName> = {
   folder: 'sd-card',
 }
 
+export interface GroupEntry {
+  info: LX.Music.MusicInfo
+  index: number
+}
+
 interface GroupItem {
   id: string
   label: string
-  entries: { info: LX.Music.MusicInfo, index: number }[]
+  entries: GroupEntry[]
+  isUnknown: boolean
 }
 
-// 【v37】翻页模式统一行高（分组头与歌曲行同高，CarPagedList 按固定行高分页）
+// 【v75】翻页模式统一行高（分组头与歌曲行同高，CarPagedList 按固定行高分页）
 const PAGE_ROW_HEIGHT = 48
 
-// 翻页模式下的拍平行：分组头 或 歌曲行
+// 翻页模式下的拍平行：返回行 / 分组头 / 歌曲行
 type FlatRow =
-  | { key: string, kind: 'group', label: string, count: number, groupId: string }
+  | { key: string, kind: 'back' | 'group', label: string, count: number, groupId: string }
   | { key: string, kind: 'song', name: string, singer: string, index: number, id: string, ordinal: number }
+
+const UNKNOWN_PREFIX = '@__unknown__'
 
 const getFilePath = (info: LX.Music.MusicInfo) => {
   return (info as LX.Music.MusicInfoLocal).meta?.filePath ?? ''
@@ -58,67 +71,155 @@ const baseNameOf = (path: string) => {
   return i >= 0 ? p.substring(i + 1) : p
 }
 
-export default ({ musics, groupBy, onPlay, paged = false, numColumns = 1 }: {
+// 【v75】歌手名归一化：多歌手合唱拆分为独立歌手。
+// 支持 "A/B"、"A、B"、"A;B"、"A&B"、"A,B" 及 "A feat. B" / "A ft. B" 等常见分隔写法。
+const SINGER_SPLIT_RE = /\s*(?:\/|、|;|；|&|,|，|\bfeat\.\s*|\bft\.\s*)\s*/i
+const splitSingers = (singer: string): string[] => {
+  const parts = singer.split(SINGER_SPLIT_RE)
+    .map(s => s.trim().replace(/\s+/g, ' '))
+    .filter(s => s.length > 0)
+  return [...new Set(parts)]
+}
+
+const songNameCompare = (a: GroupEntry, b: GroupEntry) => a.info.name.localeCompare(b.info.name)
+
+export default ({ musics, groupBy, onPlaySongs, paged = false, numColumns = 1 }: {
   musics: LX.Music.MusicInfo[]
   groupBy: GroupBy
-  onPlay: (index: number) => void
+  onPlaySongs: (entries: GroupEntry[], startIndex: number) => void
   paged?: boolean
   numColumns?: number
 }) => {
   const t = useI18n()
   const theme = useTheme()
-  const [expandedId, setExpandedId] = useState<string | null>(null)
-  // 【v38】当前播放中的歌曲（用于序号 → 播放三角的切换与高亮）
+  // 【v75】当前进入的专属分组（null = 分组列表页）
+  const [activeGroupId, setActiveGroupId] = useState<string | null>(null)
   const playingInfo = usePlayerMusicInfo()
   const groupIcon = GROUP_ICONS[groupBy]
 
+  const unknownAlbum = t('local_music_unknown_album')
+  const unknownSinger = t('local_music_unknown_singer')
+
   const groups = useMemo<GroupItem[]>(() => {
     const map = new Map<string, GroupItem>()
-    const unknownAlbum = t('local_music_unknown_album')
-    const unknownSinger = t('local_music_unknown_singer')
 
-    musics.forEach((info, index) => {
-      let id = ''
-      let label = ''
-      if (groupBy == 'album') {
-        id = label = (info as LX.Music.MusicInfoLocal).meta?.albumName || unknownAlbum
-      } else if (groupBy == 'singer') {
-        id = label = info.singer || unknownSinger
-      } else {
-        const dir = dirNameOf(getFilePath(info) || info.id)
-        id = dir
-        label = baseNameOf(dir)
-      }
+    const push = (id: string, label: string, isUnknown: boolean, entry: GroupEntry) => {
       let group = map.get(id)
       if (!group) {
-        group = { id, label, entries: [] }
+        group = { id, label, entries: [], isUnknown }
         map.set(id, group)
       }
-      group.entries.push({ info, index })
+      group.entries.push(entry)
+    }
+
+    musics.forEach((info, index) => {
+      const entry = { info, index }
+      if (groupBy == 'album') {
+        const album = (info as LX.Music.MusicInfoLocal).meta?.albumName?.trim()
+        if (album) push(album, album, false, entry)
+        else push(UNKNOWN_PREFIX + 'album', unknownAlbum, true, entry)
+      } else if (groupBy == 'singer') {
+        // 【v75】多歌手合唱拆分：每个歌手名下都有这首合作曲
+        const singers = splitSingers(info.singer ?? '')
+        if (singers.length) {
+          for (const s of singers) push(s, s, false, entry)
+        } else {
+          push(UNKNOWN_PREFIX + 'singer', unknownSinger, true, entry)
+        }
+      } else {
+        const dir = dirNameOf(getFilePath(info) || info.id)
+        if (dir == '/') {
+          push(UNKNOWN_PREFIX + 'folder', '/', true, entry)
+        } else {
+          // id 用完整目录路径（同名文件夹各自成组），标签先取末级目录名，重复的在下方消歧
+          push(dir, baseNameOf(dir), false, entry)
+        }
+      }
     })
 
-    return [...map.values()].sort((a, b) => a.label.localeCompare(b.label))
-  }, [musics, groupBy, t])
-
-  // 【v37】翻页模式：把「分组头 + 展开后的歌曲」拍平成等高行数组，
-  // 展开状态变化时重建（CarPagedList 会自动重新分页）
-  const flatRows = useMemo<FlatRow[]>(() => {
-    if (!paged) return []
-    const rows: FlatRow[] = []
-    for (const g of groups) {
-      rows.push({ key: `g_${g.id}`, kind: 'group', label: g.label, count: g.entries.length, groupId: g.id })
-      if (expandedId == g.id) {
-        let ordinal = 0
-        for (const e of g.entries) {
-          ordinal++
-          rows.push({ key: `s_${e.info.id}`, kind: 'song', name: e.info.name, singer: e.info.singer, index: e.index, id: e.info.id, ordinal })
+    const list = [...map.values()]
+    // 【v75】同名文件夹消歧：标签相同的组附加父目录名（"Music" → "U盘0/Music"）
+    if (groupBy == 'folder') {
+      const byLabel = new Map<string, GroupItem[]>()
+      for (const g of list) {
+        if (g.isUnknown) continue
+        const arr = byLabel.get(g.label) ?? []
+        arr.push(g)
+        byLabel.set(g.label, arr)
+      }
+      for (const arr of byLabel.values()) {
+        if (arr.length < 2) continue
+        for (const g of arr) {
+          const parent = baseNameOf(dirNameOf(g.id))
+          if (parent) g.label = `${parent} / ${g.label}`
         }
       }
     }
-    return rows
-  }, [paged, groups, expandedId])
 
-  // 【v37】横屏翻页模式渲染
+    // 【v75】组内按歌曲名排序；分组按标签排序，未知组排最后
+    for (const g of list) g.entries.sort(songNameCompare)
+    list.sort((a, b) => {
+      if (a.isUnknown != b.isUnknown) return a.isUnknown ? 1 : -1
+      return a.label.localeCompare(b.label)
+    })
+    return list
+  }, [musics, groupBy, unknownAlbum, unknownSinger])
+
+  const activeGroup = activeGroupId ? groups.find(g => g.id == activeGroupId) ?? null : null
+
+  // 【v37】翻页模式：把「返回行/分组头 + 歌曲行」拍平成等高行数组
+  const flatRows = useMemo<FlatRow[]>(() => {
+    if (!paged) return []
+    const rows: FlatRow[] = []
+    if (activeGroup) {
+      rows.push({ key: 'back', kind: 'back', label: activeGroup.label, count: activeGroup.entries.length, groupId: activeGroup.id })
+      let ordinal = 0
+      for (const e of activeGroup.entries) {
+        ordinal++
+        rows.push({ key: `s_${e.info.id}`, kind: 'song', name: e.info.name, singer: e.info.singer, index: e.index, id: e.info.id, ordinal })
+      }
+    } else {
+      for (const g of groups) {
+        rows.push({ key: `g_${g.id}`, kind: 'group', label: g.label, count: g.entries.length, groupId: g.id })
+      }
+    }
+    return rows
+  }, [paged, groups, activeGroup])
+
+  const songRow = (e: GroupEntry, ordinal: number) => {
+    const isPlaying = playingInfo?.id == e.info.id
+    return (
+      <TouchableOpacity
+        key={e.info.id}
+        style={paged ? { ...styles.pageRow, ...styles.pageSongRow } : styles.songRow}
+        onPress={() => { onPlaySongs(activeGroup!.entries, ordinal - 1) }}
+        activeOpacity={0.7}
+      >
+        {
+          isPlaying
+            ? <Icon name="play-outline" size={13} color={theme['c-primary']} />
+            : <Text style={paged ? { ...styles.pageNum, color: theme['c-font-label'] } : { ...styles.songOrdinal, color: theme['c-font-label'] }}>{ordinal}</Text>
+        }
+        {
+          paged
+            ? (
+                <>
+                  <Text numberOfLines={1} style={{ ...styles.pageSongName, color: isPlaying ? theme['c-primary'] : theme['c-font'] }}>{e.info.name}</Text>
+                  <Text numberOfLines={1} style={{ ...styles.pageSongSinger, color: theme['c-font-label'] }}>{e.info.singer}</Text>
+                </>
+              )
+            : (
+                <View style={styles.songInfo}>
+                  <Text style={{ ...styles.songName, color: isPlaying ? theme['c-primary'] : theme['c-font'] }} numberOfLines={1}>{e.info.name}</Text>
+                  <Text style={{ ...styles.songSinger, color: theme['c-font-label'] }} numberOfLines={1}>{e.info.singer}</Text>
+                </View>
+              )
+        }
+      </TouchableOpacity>
+    )
+  }
+
+  // 【v75】翻页模式渲染（横屏）
   if (paged) {
     return (
       <CarPagedList
@@ -127,39 +228,53 @@ export default ({ musics, groupBy, onPlay, paged = false, numColumns = 1 }: {
         numColumns={numColumns}
         keyExtractor={row => row.key}
         emptyComponent={<Text style={{ ...styles.empty, color: theme['c-font-label'] }}>{t('local_music_empty')}</Text>}
-        renderItem={row => row.kind == 'group'
-          ? (
-              // 【v38】分组头：分组图标 + 名称 + 「N 首」，无展开三角
+        renderItem={row => {
+          if (row.kind == 'back') {
+            return (
               <TouchableOpacity
                 style={{ ...styles.pageRow, ...styles.pageGroupRow }}
-                onPress={() => { setExpandedId(expandedId == row.groupId ? null : row.groupId) }}
+                onPress={() => { setActiveGroupId(null) }}
+                activeOpacity={0.7}>
+                <Icon name="chevron-left" size={16} color={theme['c-primary']} />
+                <Text numberOfLines={1} style={{ ...styles.pageGroupName, color: theme['c-primary'] }}>{row.label}</Text>
+                <Text style={{ ...styles.pageCount, color: theme['c-font-label'] }}>{`${row.count} ${t('local_music_unit_songs')}`}</Text>
+              </TouchableOpacity>
+            )
+          }
+          if (row.kind == 'group') {
+            return (
+              <TouchableOpacity
+                style={{ ...styles.pageRow, ...styles.pageGroupRow }}
+                onPress={() => { setActiveGroupId(row.groupId) }}
                 activeOpacity={0.7}>
                 <Icon name={groupIcon} size={16} color={theme['c-font-label']} />
                 <Text numberOfLines={1} style={{ ...styles.pageGroupName, color: theme['c-font'] }}>{row.label}</Text>
                 <Text style={{ ...styles.pageCount, color: theme['c-font-label'] }}>{`${row.count} ${t('local_music_unit_songs')}`}</Text>
               </TouchableOpacity>
             )
-          : (
-              // 【v38】歌曲行：组内数字序号；正在播放的那首序号变播放三角 + 高亮
-              (() => {
-                const isPlaying = playingInfo?.id == row.id
-                return (
-                  <TouchableOpacity
-                    style={{ ...styles.pageRow, ...styles.pageSongRow }}
-                    onPress={() => { onPlay(row.index) }}
-                    activeOpacity={0.7}>
-                    {
-                      isPlaying
-                        ? <Icon name="play-outline" size={13} color={theme['c-primary']} />
-                        : <Text style={{ ...styles.pageNum, color: theme['c-font-label'] }}>{row.ordinal}</Text>
-                    }
-                    <Text numberOfLines={1} style={{ ...styles.pageSongName, color: isPlaying ? theme['c-primary'] : theme['c-font'] }}>{row.name}</Text>
-                    <Text numberOfLines={1} style={{ ...styles.pageSongSinger, color: theme['c-font-label'] }}>{row.singer}</Text>
-                  </TouchableOpacity>
-                )
-              })()
-            )}
+          }
+          const song = row as Extract<FlatRow, { kind: 'song' }>
+          return songRow(activeGroup!.entries[song.ordinal - 1], song.ordinal)
+        }}
       />
+    )
+  }
+
+  // 【v75】竖屏：分组列表页 或 专属列表页
+  if (activeGroup) {
+    return (
+      <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+        <TouchableOpacity
+          style={[styles.groupRow, { borderColor: theme['c-primary-light-100-alpha-200'] }]}
+          onPress={() => { setActiveGroupId(null) }}
+          activeOpacity={0.7}
+        >
+          <Icon name="chevron-left" size={16} color={theme['c-primary']} />
+          <Text style={{ ...styles.groupName, color: theme['c-primary'] }} numberOfLines={1}>{activeGroup.label}</Text>
+          <Text style={{ ...styles.groupCount, color: theme['c-font-label'] }}>{`${activeGroup.entries.length} ${t('local_music_unit_songs')}`}</Text>
+        </TouchableOpacity>
+        {activeGroup.entries.map((e, i) => songRow(e, i + 1))}
+      </ScrollView>
     )
   }
 
@@ -168,43 +283,16 @@ export default ({ musics, groupBy, onPlay, paged = false, numColumns = 1 }: {
       {
         groups.map(group => {
           return (
-            <View key={group.id} style={{ ...styles.groupBlock, borderColor: theme['c-border'] }}>
-              {/* 【v38】分组头：分组图标 + 名称 + 「N 首」，无展开三角 */}
+            <View key={group.id} style={{ ...styles.groupBlock, borderColor: theme['c-primary-light-100-alpha-200'] }}>
               <TouchableOpacity
                 style={styles.groupRow}
-                onPress={() => { setExpandedId(expandedId == group.id ? null : group.id) }}
+                onPress={() => { setActiveGroupId(group.id) }}
                 activeOpacity={0.7}
               >
                 <Icon name={groupIcon} size={16} color={theme['c-font-label']} />
                 <Text style={{ ...styles.groupName, color: theme['c-font'] }} numberOfLines={1}>{group.label}</Text>
                 <Text style={{ ...styles.groupCount, color: theme['c-font-label'] }}>{`${group.entries.length} ${t('local_music_unit_songs')}`}</Text>
               </TouchableOpacity>
-              {
-                expandedId == group.id
-                  ? group.entries.map(({ info, index }, i) => {
-                      // 【v38】歌曲行：组内数字序号；正在播放的那首序号变播放三角 + 高亮
-                      const isPlaying = playingInfo?.id == info.id
-                      return (
-                        <TouchableOpacity
-                          key={info.id}
-                          style={styles.songRow}
-                          onPress={() => { onPlay(index) }}
-                          activeOpacity={0.7}
-                        >
-                          {
-                            isPlaying
-                              ? <Icon name="play-outline" size={13} color={theme['c-primary']} />
-                              : <Text style={{ ...styles.songOrdinal, color: theme['c-font-label'] }}>{i + 1}</Text>
-                          }
-                          <View style={styles.songInfo}>
-                            <Text style={{ ...styles.songName, color: isPlaying ? theme['c-primary'] : theme['c-font'] }} numberOfLines={1}>{info.name}</Text>
-                            <Text style={{ ...styles.songSinger, color: theme['c-font-label'] }} numberOfLines={1}>{info.singer}</Text>
-                          </View>
-                        </TouchableOpacity>
-                      )
-                    })
-                  : null
-              }
             </View>
           )
         })
