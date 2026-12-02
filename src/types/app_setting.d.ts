@@ -426,9 +426,10 @@ declare global {
       'list.isAutoPlayOnOpen': 'off' | 'first' | 'random'
 
       /**
-       * 【v42】歌曲漫游风格浓度：conservative 保守 / balanced 均衡 / explorative 探索
+       * 【v42】歌曲漫游风格浓度：【v80】六档——full 常听(100%) / conservative 保守(80%) /
+       * balanced 均衡(70%) / explorative 探索(50%) / radical 激进(20%) / none 随机(0%)
        */
-      'roam.mode': 'conservative' | 'balanced' | 'explorative' | 'radical'
+      'roam.mode': 'full' | 'conservative' | 'balanced' | 'explorative' | 'radical' | 'none'
 
       /**
        * 【v42】不参与漫游的歌单 id 列表

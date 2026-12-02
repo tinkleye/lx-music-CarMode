@@ -97,11 +97,15 @@ export default memo(({ componentId }: { componentId: string }) => {
     // 列高构成：infoRow(=coverSize) + gap + progress(46) + gap + controls(bigPlay) + gap + subRow(28) + 底部预留
     const contentH = winHeight - statusBarHeight - HEADER_HEIGHT
     const GAP = 10
+    // 【v80】顶部预留：v76 居中负边距下封面顶隙 = 剩余空间一半，车机沉浸全屏(状态栏≈0)
+    // 只剩约 5px 视觉贴顶；预算里显式预留顶隙后，顶隙 = (statusBar + TOP_GAP + 10)/2
+    // → 车机约 14px、手机横屏约 26px，恒定不贴顶；代价封面约缩 12px
+    const TOP_GAP = 18
     const PROGRESS_H = 46
     const SUBROW_H = 28
     const BOTTOM_PAD = 12
     const bigPlayOf = (cover: number) => Math.max(Math.min(cover * 0.5, 140), 64)
-    const budget = contentH - (GAP * 3 + PROGRESS_H + SUBROW_H + BOTTOM_PAD)
+    const budget = contentH - (TOP_GAP + GAP * 3 + PROGRESS_H + SUBROW_H + BOTTOM_PAD)
     // 大播放键 = cover*0.5（在 64~140 clamp 内时，cover = budget/1.5）
     let coverSize = budget / 1.5
     if (coverSize * 0.5 < 64) coverSize = budget - 64

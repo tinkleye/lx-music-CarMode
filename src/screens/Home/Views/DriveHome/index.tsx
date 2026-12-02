@@ -3,15 +3,15 @@ import { TouchableOpacity, View, type LayoutChangeEvent } from 'react-native'
 import PagerView, { type PagerViewOnPageSelectedEvent } from 'react-native-pager-view'
 import { Icon } from '@/components/common/Icon'
 import Text from '@/components/common/Text'
-import Dialog, { type DialogType } from '@/components/common/Dialog'
+import type { DialogType } from '@/components/common/Dialog'
 import { useTheme } from '@/store/theme/hook'
-import { createStyle, toast } from '@/utils/tools'
-import { setNavActiveId, updateSetting } from '@/core/common'
-import { startRoam, endRoam, getRoamState, nextRoamBatch } from '@/core/roam'
-import { useSettingValue } from '@/store/setting/hook'
+import { createStyle } from '@/utils/tools'
+import { setNavActiveId } from '@/core/common'
+import { startRoam } from '@/core/roam'
 import { useI18n } from '@/lang'
 import type { Message } from '@/lang'
 import type { InitState as CommonState } from '@/store/common/state'
+import RoamModeDialog from '@/screens/PlayDetail/components/RoamModeDialog'
 
 // 【车机改造】驾驶首页：大卡片入口，防眩光、盲操作友好
 // 【v35】卡片尺寸按 onLayout 实测的内容区宽高强制计算（不再依赖窗口尺寸——
@@ -44,26 +44,6 @@ export default () => {
   const [page, setPage] = useState(0)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const roamDialogRef = useRef<DialogType>(null)
-  // 【v46】用响应式 hook 读取，切换档位后按钮高亮立即更新
-  const roamMode = useSettingValue('roam.mode')
-
-  // 【v44】漫游档位：大模块按钮用「标题 + 说明」两行展示
-  const roamModeTitle = (mode: string) => {
-    switch (mode) {
-      case 'conservative': return t('roam_mode_conservative_title')
-      case 'explorative': return t('roam_mode_explorative_title')
-      case 'radical': return t('roam_mode_radical_title')
-      default: return t('roam_mode_balanced_title')
-    }
-  }
-  const roamModeDesc = (mode: string) => {
-    switch (mode) {
-      case 'conservative': return t('roam_mode_conservative_desc')
-      case 'explorative': return t('roam_mode_explorative_desc')
-      case 'radical': return t('roam_mode_radical_desc')
-      default: return t('roam_mode_balanced_desc')
-    }
-  }
 
   const handleLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout
@@ -87,24 +67,11 @@ export default () => {
 
   // 【v41】显式分行渲染：不再依赖 flexWrap 折行（wrap 在低密度屏上会因
   // 取整误差把最后一张卡挤到下一行），每行固定 columns 张，物理上不可能换行错乱
-  // 【v42】歌曲漫游：点击卡片 = 开始漫游 / 换一批；长按 = 档位选择与结束漫游
+  // 【v42】歌曲漫游：点击卡片 = 开始漫游 / 换一批；长按 = 模式选择与结束漫游
   const isRoamCard = (id: string) => id == 'nav_roam'
 
   const handleRoamPress = () => {
     void startRoam()
-  }
-
-  const handleModeSelect = (mode: 'conservative' | 'balanced' | 'explorative' | 'radical') => {
-    void updateSetting({ 'roam.mode': mode })
-    toast(t('roam_mode_changed_tip'))
-    roamDialogRef.current?.setVisible(false)
-    void startRoam()
-  }
-
-  const handleEndRoam = () => {
-    void endRoam()
-    toast(t('roam_ended_tip'))
-    roamDialogRef.current?.setVisible(false)
   }
 
   const renderGrid = (cards: CardItem[]) => {
@@ -173,51 +140,8 @@ export default () => {
   return (
     <View style={styles.container} onLayout={handleLayout}>
       {renderBody()}
-      {/* 【v42】歌曲漫游：长按卡片弹出档位选择；【v44】大模块化横向布局方便车机点选 */}
-      <Dialog ref={roamDialogRef} title={t('roam_title')} width={430}>
-        <View style={styles.roamBox}>
-          <Text style={styles.roamDesc} size={12} color={theme['c-font-label']}>{t('roam_mode_tip')}</Text>
-          <View style={styles.roamModeRow}>
-            {(['conservative', 'balanced', 'explorative', 'radical'] as const).map(mode => {
-              const active = roamMode == mode
-              return (
-                <TouchableOpacity
-                  key={mode}
-                  style={{
-                    ...styles.roamModeBtn,
-                    backgroundColor: active ? theme['c-primary-background-active'] : theme['c-button-background'],
-                    borderColor: active ? theme['c-primary'] : 'transparent',
-                  }}
-                  onPress={() => { handleModeSelect(mode) }}
-                >
-                  <Text style={{ ...styles.roamModeTitle, color: active ? theme['c-primary-font'] : theme['c-button-font'] }}>
-                    {roamModeTitle(mode)}
-                  </Text>
-                  <Text size={12} color={active ? theme['c-primary-font'] : theme['c-font-label']}>{roamModeDesc(mode)}</Text>
-                </TouchableOpacity>
-              )
-            })}
-          </View>
-          <View style={styles.roamActionRow}>
-            <TouchableOpacity
-              style={{ ...styles.roamActionBtn, backgroundColor: theme['c-button-background'] }}
-              onPress={() => { void nextRoamBatch() }}
-            >
-              <Text style={{ ...styles.roamActionText, color: theme['c-button-font'] }}>{t('roam_next_batch')}</Text>
-            </TouchableOpacity>
-            {
-              getRoamState().active ? (
-                <TouchableOpacity
-                  style={{ ...styles.roamActionBtn, backgroundColor: theme['c-button-background'] }}
-                  onPress={handleEndRoam}
-                >
-                  <Text style={{ ...styles.roamActionText, color: theme['c-button-font'] }}>{t('roam_end')}</Text>
-                </TouchableOpacity>
-              ) : null
-            }
-          </View>
-        </View>
-      </Dialog>
+      {/* 【v42】歌曲漫游：长按卡片弹出模式选择；【v80】弹窗抽共用组件（六档两排三列） */}
+      <RoamModeDialog ref={roamDialogRef} />
     </View>
   )
 }
@@ -267,45 +191,5 @@ const styles = createStyle({
     width: 8,
     height: 8,
     borderRadius: 4,
-  },
-  roamBox: {
-    paddingTop: 14,
-    paddingBottom: 16,
-    paddingHorizontal: 16,
-    gap: 12,
-  },
-  roamDesc: {
-    lineHeight: 18,
-  },
-  roamModeRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  roamModeBtn: {
-    flex: 1,
-    borderRadius: 8,
-    paddingVertical: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    borderWidth: 2,
-  },
-  roamModeTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  roamActionRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  roamActionBtn: {
-    flex: 1,
-    borderRadius: 8,
-    paddingVertical: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  roamActionText: {
-    fontSize: 15,
   },
 })

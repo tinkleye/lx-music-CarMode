@@ -14,10 +14,12 @@ import Button from '@/components/common/Button'
 import Text from '@/components/common/Text'
 
 /**
- * 【v79】READ_LOGS 授权命令。READ_LOGS 是 appop 类权限，`pm grant` 对它不生效，
- * 必须用 `appops set`（车机助手权限助手/自定义命令、adb 均可执行）。
+ * 【v79/v80】READ_LOGS 授权命令（adb 工具执行，弹窗内两条并列、任选其一）：
+ * - pm grant：多数 ROM 可用（Tasker 等全平台验证），部分 ROM 封禁会报 SecurityException；
+ * - appops set：READ_LOGS 是 appop 类权限，pm grant 被拒时用这条兜底。
  */
-export const GRANT_CMD = 'adb shell appops set cn.toside.music.mobile READ_LOGS allow'
+export const GRANT_CMD_PM = 'adb shell pm grant cn.toside.music.mobile android.permission.READ_LOGS'
+export const GRANT_CMD_APPOPS = 'adb shell appops set cn.toside.music.mobile READ_LOGS allow'
 
 /**
  * 【v73】星途语音开关（共享组件）：
@@ -70,8 +72,8 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
     })
   }
 
-  const handleCopy = () => {
-    clipboardWriteText(GRANT_CMD)
+  const handleCopy = (cmd: string) => {
+    clipboardWriteText(cmd)
     toast(t('copy_name_tip'))
   }
 
@@ -99,13 +101,24 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
       <Dialog ref={dialogRef} title={t('setting_basic_voice_search_car_dialog_title')}>
         <View style={styles.dialogContent}>
           <Text style={styles.desc}>{t('setting_basic_voice_search_car_dialog_desc')}</Text>
+          {/* 【v80】两条命令并列（或）：pm grant 多数 ROM 可用，被拒换 appops */}
           <View style={{ ...styles.cmdBox, backgroundColor: theme['c-primary-background'] }}>
-            <Text style={styles.cmd} selectable>{GRANT_CMD}</Text>
+            <View style={styles.cmdRow}>
+              <Text style={styles.cmd} selectable>{GRANT_CMD_PM}</Text>
+              <Button style={styles.cmdCopyBtn} onPress={() => { handleCopy(GRANT_CMD_PM) }}>
+                <Text size={12} color={theme['c-button-font']}>{t('setting_basic_voice_search_car_copy')}</Text>
+              </Button>
+            </View>
+            <Text style={styles.cmdOr} size={12} color={theme['c-font-label']}>{t('setting_basic_voice_search_car_or')}</Text>
+            <View style={styles.cmdRow}>
+              <Text style={styles.cmd} selectable>{GRANT_CMD_APPOPS}</Text>
+              <Button style={styles.cmdCopyBtn} onPress={() => { handleCopy(GRANT_CMD_APPOPS) }}>
+                <Text size={12} color={theme['c-button-font']}>{t('setting_basic_voice_search_car_copy')}</Text>
+              </Button>
+            </View>
           </View>
           <View style={styles.btns}>
-            <Button style={{ ...styles.btn, backgroundColor: theme['c-button-background'] }} onPress={handleCopy}>
-              <Text color={theme['c-button-font']}>{t('setting_basic_voice_search_car_copy')}</Text>
-            </Button>
+            {/* 【v80】复制按钮已移到每条命令行内，底部仅保留重新检测 */}
             <Button style={{ ...styles.btn, backgroundColor: theme['c-button-background'] }} onPress={handleRecheck}>
               <Text color={theme['c-button-font']}>{t('setting_basic_voice_search_car_recheck')}</Text>
             </Button>
@@ -134,10 +147,27 @@ const styles = createStyle({
     paddingHorizontal: 10,
     paddingVertical: 12,
     borderRadius: 4,
+    gap: 8,
+  },
+  // 【v80】单条命令行：命令文本 + 独立复制按钮
+  cmdRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   cmd: {
+    flex: 1,
     fontSize: 12,
     lineHeight: 18,
+  },
+  cmdCopyBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 4,
+    marginLeft: 8,
+  },
+  // 两条命令之间的「或」分隔
+  cmdOr: {
+    textAlign: 'center',
   },
   btns: {
     marginTop: 15,

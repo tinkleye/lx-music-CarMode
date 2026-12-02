@@ -29,12 +29,14 @@ const ROAM_STATE_KEY = '@roam_state'
 const RECENT_LIMIT = 200
 const POOL_SIZE = 30
 
-/** 风格浓度：偏好歌曲占比 */
+/** 风格浓度：偏好歌曲占比。【v80】六档 full 100% ~ none 0% */
 const MODE_RATIOS: Record<LX.AppSetting['roam.mode'], number> = {
+  full: 1.0,
   conservative: 0.8,
   balanced: 0.7,
   explorative: 0.5,
   radical: 0.2,
+  none: 0,
 }
 
 export interface RoamState {
@@ -172,7 +174,11 @@ const pickFromPool = (pool: LX.Music.MusicInfo[], count: number): LX.Music.Music
   const used = new Set<string>()
   let preferredPicked = 0
   for (let i = 0; i < count && used.size < pickFrom.length; i++) {
-    const wantPreferred = result.length == 0 || (preferredPicked / result.length) < ratio
+    // 【v80】端点修正：ratio>=1 恒抽偏好（原式第二首起 1<1 恒假退化为随机）；
+    // ratio<=0 恒全随机（原式第一首 result.length==0 会误抽一首偏好）
+    const wantPreferred = ratio >= 1
+      ? true
+      : ratio > 0 && (result.length == 0 || (preferredPicked / result.length) < ratio)
     const subset = wantPreferred ? pickFrom.filter(m => isPreferred(m) && !used.has(m.id)) : []
     const fallback = pickFrom.filter(m => !used.has(m.id))
     const source = subset.length ? subset : fallback
