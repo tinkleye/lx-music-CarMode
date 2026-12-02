@@ -815,6 +815,7 @@
   "setting_basic_merge_source_loading": "正在預載入音源腳本...",
   "setting_basic_merge_source_matching": "跨平台匹配測試歌：{name}",
   "setting_basic_merge_source_no_match": "測試歌裡沒找到該平台的歌曲，跳過合併",
+  "setting_basic_merge_source_search_failed": "{platform} 搜尋介面異常（內建介面問題，與音源無關），請稍後再試",
   "setting_basic_merge_source_all_failed": "{count} 個源取址全部失敗，保留主源",
   "setting_basic_merge_source_off_status": "未合併（所有平台使用當前主源）",
   "setting_basic_merge_source_need_reprobe": "源已失效回落主源，建議重新合併",

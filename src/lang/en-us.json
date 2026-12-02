@@ -815,6 +815,7 @@
   "setting_basic_merge_source_loading": "Preloading source scripts...",
   "setting_basic_merge_source_matching": "Matching test song: {name}",
   "setting_basic_merge_source_no_match": "No matching songs found on this platform in the test playlist, skipped",
+  "setting_basic_merge_source_search_failed": "{platform} search API error (built-in API issue, unrelated to your sources), try again later",
   "setting_basic_merge_source_all_failed": "URL fetch failed on all {count} sources, keeping main source",
   "setting_basic_merge_source_off_status": "Not merged (all platforms use the main source)",
   "setting_basic_merge_source_need_reprobe": "Source failed, fell back to main. Re-merge recommended",

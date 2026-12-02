@@ -815,6 +815,7 @@
   "setting_basic_merge_source_loading": "正在预加载音源脚本...",
   "setting_basic_merge_source_matching": "跨平台匹配测试歌：{name}",
   "setting_basic_merge_source_no_match": "测试歌里没找到该平台的歌曲，跳过合并",
+  "setting_basic_merge_source_search_failed": "{platform} 搜索接口异常（内置接口问题，与音源无关），请稍后再试",
   "setting_basic_merge_source_all_failed": "{count} 个源取址全部失败，保留主源",
   "setting_basic_merge_source_off_status": "未合并（所有平台使用当前主源）",
   "setting_basic_merge_source_need_reprobe": "源已失效回落主源，建议重新合并",

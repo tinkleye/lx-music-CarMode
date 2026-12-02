@@ -10,6 +10,9 @@ import { setNowPlayTime } from '@/core/player/progress'
 export default () => {
   let retryNum = 0
   let prevTimeoutId: string | null = null
+  // 【v76】当前歌是否播出过声音：起播前的 waiting（还没播出过）不显示"缓冲中"，
+  // 避免每次起播都闪一下；播出后中途卡顿的 waiting 才提示
+  let hasPlayed = false
 
   let loadingTimeout: number | null = null
   let delayNextTimeout: number | null = null
@@ -73,6 +76,7 @@ export default () => {
   // }
 
   const handlePlaying = () => {
+    hasPlayed = true
     setStatusText('')
     clearLoadingTimeout()
   }
@@ -83,6 +87,9 @@ export default () => {
   }
 
   const handleWating = () => {
+    // 【v76】起播前的 waiting 是固定事件序列（loadstart→waiting→playing），不算真卡顿；
+    // 此时 loadstart 已显示"加载中..."，保持不变即可。播出过声音后的 waiting 才是中途缓冲。
+    if (!hasPlayed) return
     setStatusText(global.i18n.t('player__buffering'))
   }
 
@@ -117,6 +124,7 @@ export default () => {
   const handleSetPlayInfo = () => {
     retryNum = 0
     prevTimeoutId = null
+    hasPlayed = false
     clearDelayNextTimeout()
     clearLoadingTimeout()
   }

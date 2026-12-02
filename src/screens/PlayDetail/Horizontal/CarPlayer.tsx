@@ -6,6 +6,7 @@ import Text from '@/components/common/Text'
 import Image from '@/components/common/Image'
 import CarProgress from './CarProgress'
 import { useProgress, usePlayerMusicInfo, useIsPlay } from '@/store/player/hook'
+import { useStatusbarHeight } from '@/store/common/hook'
 import { useTheme } from '@/store/theme/hook'
 import { pop } from '@/navigation'
 import commonState from '@/store/common/state'
@@ -36,6 +37,7 @@ const TimeText = ({ timeStr }: { timeStr: string }) => {
 
 export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowPlayList: () => void }) => {
   const theme = useTheme()
+  const statusBarHeight = useStatusbarHeight()
   const musicInfo = usePlayerMusicInfo()
   const { maxPlayTimeStr, nowPlayTimeStr } = useProgress()
   const isPlay = useIsPlay()
@@ -107,8 +109,10 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
   return (
     <View style={styles.container} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_player}>
       {/* 【v74】封面区垂直居中：infoArea 占满剩余空间并居中 infoRow，
-          封面不再贴顶，也不受固定上边距限制；底部控制区保持贴底 */}
-      <View style={styles.infoArea}>
+          封面不再贴顶，也不受固定上边距限制；底部控制区保持贴底
+          【v76】负边距抵消外层 paddingTop(状态栏高) 与容器 gap(10)，
+          居中参照系改为[屏幕物理顶边 → 播放条上缘]的精确中点 */}
+      <View style={{ ...styles.infoArea, marginTop: -statusBarHeight, marginBottom: -10 }}>
         <View style={styles.infoRow}>
           <TouchableOpacity style={styles.backBtn} onPress={back} activeOpacity={0.5}>
             <Icon name="chevron-left" size={18} color={theme['c-550']} />

@@ -3,7 +3,8 @@ import { state as userApiState } from '@/store/userApi'
 import { updateSetting } from '@/core/common'
 import { getListMusics } from '@/utils/listManage'
 import { LIST_IDS } from '@/config/constant'
-import { getOtherSource, getOnlineOtherSourceMusicUrl } from '../utils'
+import musicSdk from '@/utils/musicSdk'
+import { getOnlineOtherSourceMusicUrl } from '../utils'
 import { setMergeMap, getMergeMap, getMergeNeedsReprobe } from '@/utils/musicSdk/api-source'
 import { ensureUserApiReady } from '@/core/userApi'
 import BackgroundTimer from 'react-native-background-timer'
@@ -66,24 +67,86 @@ const getTestSongs = async(): Promise<LX.Music.MusicInfo[]> => {
 }
 
 /**
- * 跨平台匹配只做一遍：对每首测试歌调一次 getOtherSource，
- * 把四个平台的候选汇总成「平台 → 候选歌」表，供全部平台复用。
+ * 【v76 B】探测专用跨平台搜索：直接调各平台 musicSearch.search，不再吞错
+ * （原 getOtherSource→findMusic→searchMusic 链路把"接口异常"吞成"没搜到"）。
+ * 匹配分两层：
+ * - 严格：歌名（过滤符号转小写后）相等 + 歌手互含
+ * - 降级：歌名互含 + 歌手互含（不比时长）——仅用于探测各源取址速度，
+ *   不进入真实播放链路（真实播放换源仍走 findMusic 严格匹配）
+ * 区分两种失败：所有搜索请求都异常 → 接口问题；有正常响应但无候选 → 无匹配。
  */
+const filterSongStr = (str: unknown): string =>
+  typeof str == 'string'
+    ? str.replace(/\s|'|\.|,|，|&|"|、|\(|\)|（|）|`|~|-|<|>|\||\/|\]|\[|!|！/g, '').toLowerCase()
+    : ''
+
+interface PlatformSearchState {
+  candidate: LX.Music.MusicInfoOnline | null
+  strict: boolean
+  searched: number
+  failed: number
+}
+
 const collectPlatformCandidates = async(
   songs: LX.Music.MusicInfo[],
   onProgress: ProbeProgress,
   t: (key: any, data?: Record<string, any>) => string,
-): Promise<Record<string, LX.Music.MusicInfoOnline>> => {
-  const candidates: Record<string, LX.Music.MusicInfoOnline> = {}
+): Promise<{ candidates: Record<string, LX.Music.MusicInfoOnline>, searchError: Record<string, boolean> }> => {
+  const states: Record<string, PlatformSearchState> = {}
+  for (const source of MERGE_PLATFORMS) {
+    states[source] = { candidate: null, strict: false, searched: 0, failed: 0 }
+  }
+
   for (const song of songs) {
-    if (Object.keys(candidates).length == MERGE_PLATFORMS.length) break
+    // 所有平台都拿到严格候选就提前结束
+    if (MERGE_PLATFORMS.every(s => states[s].strict)) break
     onProgress?.(t('setting_basic_merge_source_matching', { name: song.name }))
-    const others = await getOtherSource(song).catch(() => [])
-    for (const m of others) {
-      if (MERGE_PLATFORMS.includes(m.source as any) && !candidates[m.source]) candidates[m.source] = m
+    const fName = filterSongStr(song.name)
+    const fSinger = filterSongStr((song as LX.Music.MusicInfoOnline).singer ?? '')
+
+    await Promise.all(MERGE_PLATFORMS.map(async(source) => {
+      const st = states[source]
+      if (st.strict) return
+      st.searched++
+      let list: LX.Music.MusicInfoOnline[]
+      try {
+        const result = await musicSdk[source].musicSearch.search(`${song.name} ${song.singer ?? ''}`.trim(), 1, 25)
+        list = result?.list ?? []
+      } catch {
+        st.failed++ // 搜索接口异常：计数，不吞成"没搜到"
+        return
+      }
+      if (!list.length) return
+      let loose: LX.Music.MusicInfoOnline | null = null
+      for (const item of list) {
+        const iName = filterSongStr(item.name)
+        const iSinger = filterSongStr(item.singer)
+        const nameEq = !!fName && iName == fName
+        const nameInc = !!fName && !!iName && (fName.includes(iName) || iName.includes(fName))
+        const singerInc = !fSinger || !iSinger || fSinger.includes(iSinger) || iSinger.includes(fSinger)
+        if (nameEq && singerInc) { // 严格命中：歌名相等 + 歌手互含
+          st.candidate = item
+          st.strict = true
+          return
+        }
+        if (nameInc && singerInc && !loose) loose = item // 降级候选（探测专用）
+      }
+      if (loose && !st.candidate) st.candidate = loose
+    }))
+  }
+
+  const candidates: Record<string, LX.Music.MusicInfoOnline> = {}
+  const searchError: Record<string, boolean> = {}
+  for (const source of MERGE_PLATFORMS) {
+    const st = states[source]
+    if (st.candidate) {
+      candidates[source] = st.candidate
+    } else if (st.searched > 0 && st.failed == st.searched) {
+      // 所有搜索请求都失败 → 该平台内置搜索接口异常（与用户音源无关）
+      searchError[source] = true
     }
   }
-  return candidates
+  return { candidates, searchError }
 }
 
 /**
@@ -108,16 +171,18 @@ export const probeMergeSource = async(onProgress?: ProbeProgress): Promise<Merge
   const songs = await getTestSongs()
   if (!songs.length) throw new Error(t('setting_basic_merge_source_no_songs'))
 
-  const candidates = await collectPlatformCandidates(songs, onProgress!, t)
+  const { candidates, searchError } = await collectPlatformCandidates(songs, onProgress!, t)
 
   const map: Record<string, string> = {}
   const detail: Record<string, string> = {}
   for (const source of MERGE_PLATFORMS) {
     if (serial != probeSerial) return null
     const candidate = candidates[source]
-    // 测试歌里找不到该平台的歌：如实记录原因
+    // 该平台拿不到候选：区分"搜索接口异常"与"真无匹配"
     if (!candidate) {
-      detail[source] = t('setting_basic_merge_source_no_match')
+      detail[source] = searchError[source]
+        ? t('setting_basic_merge_source_search_failed', { platform: platformName(source) })
+        : t('setting_basic_merge_source_no_match')
       continue
     }
     onProgress?.(t('setting_basic_merge_source_probing_platform', { platform: platformName(source) }))
