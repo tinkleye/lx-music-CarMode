@@ -56,12 +56,15 @@ export default ({ musicInfo, onPress }: {
 }) => {
   const windowSize = useWindowSize()
   const allList = useMyList()
+  // 【v77】竖屏形态条目按 72% 窗宽排布（与 MusicAddModal 的 Dialog width 对齐），
+  // 弹窗不再被撑到 90%；横屏（车机）维持 0.9 原行为
+  const isPortrait = windowSize.height > windowSize.width
   const itemWidth = useMemo(() => {
-    let w = Math.floor(windowSize.width * 0.9 - PADDING)
+    let w = Math.floor(windowSize.width * (isPortrait ? 0.72 : 0.9) - PADDING)
     let n = Math.floor(w / MIN_WIDTH)
     if (n > 10) n = 10
     return Math.floor((w - 1) / n)
-  }, [windowSize])
+  }, [windowSize, isPortrait])
 
   return (
     <ScrollView style={{ flexGrow: 0 }}>

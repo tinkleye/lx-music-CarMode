@@ -31,11 +31,13 @@
       android:allowBackup="false"
       android:theme="@style/AppTheme"
       tools:targetApi="n">
-      <!-- sensorLandscape：强制横屏，左右两个方向都支持（手机竖着拿也会自动转成横屏）。
-           想恢复跟随重力感应，把 screenOrientation 这一行删掉即可。 -->
+      <!-- 【v77】sensor：跟随设备当前物理方向（含重力旋转），尊重系统"自动旋转"设置。
+           横屏车机传感器固定横置 → 打开即横屏，与旧值 sensorLandscape 视觉一致；
+           可旋转车机竖形态 / 手机竖持 → 打开即竖屏，不再"先强制横屏再转回"。
+           全屏（沉浸式）与方向无关，不受影响。 -->
       <activity
         android:name=".MainActivity"
-        android:screenOrientation="sensorLandscape"
+        android:screenOrientation="sensor"
         android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
         android:launchMode="singleTask"
         android:windowSoftInputMode="adjustResize"

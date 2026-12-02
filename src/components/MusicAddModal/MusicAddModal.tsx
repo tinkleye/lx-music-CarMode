@@ -4,6 +4,7 @@ import { toast } from '@/utils/tools'
 import Title from './Title'
 import List from './List'
 import { useI18n } from '@/lang'
+import { useWindowSize } from '@/utils/hooks'
 import { addListMusics, moveListMusics } from '@/core/list'
 import settingState from '@/store/setting/state'
 
@@ -31,6 +32,10 @@ export default forwardRef<MusicAddModalType, MusicAddModalProps>(({ onAdded }, r
   const t = useI18n()
   const dialogRef = useRef<DialogType>(null)
   const [selectInfo, setSelectInfo] = useState<SelectInfo>(initSelectInfo as SelectInfo)
+  // 【v77】竖屏形态（可旋转车机竖屏/手机竖持）弹窗收紧到 72%，不再被条目
+  // 撑到 90% 占满大半屏；横屏（车机）不传 width，维持原有自适应行为
+  const windowSize = useWindowSize()
+  const isPortrait = windowSize.height > windowSize.width
 
   useImperativeHandle(ref, () => ({
     show(selectInfo) {
@@ -74,7 +79,7 @@ export default forwardRef<MusicAddModalType, MusicAddModalProps>(({ onAdded }, r
   }
 
   return (
-    <Dialog ref={dialogRef} onHide={handleHide}>
+    <Dialog ref={dialogRef} onHide={handleHide} width={isPortrait ? '72%' : undefined}>
       {
         selectInfo.musicInfo
           ? (<>

@@ -4,6 +4,7 @@ import { updateSetting } from '@/core/common'
 import { getListMusics } from '@/utils/listManage'
 import { LIST_IDS } from '@/config/constant'
 import musicSdk from '@/utils/musicSdk'
+import { toNewMusicInfo } from '@/utils'
 import { getOnlineOtherSourceMusicUrl } from '../utils'
 import { setMergeMap, getMergeMap, getMergeNeedsReprobe } from '@/utils/musicSdk/api-source'
 import { ensureUserApiReady } from '@/core/userApi'
@@ -140,7 +141,11 @@ const collectPlatformCandidates = async(
   for (const source of MERGE_PLATFORMS) {
     const st = states[source]
     if (st.candidate) {
-      candidates[source] = st.candidate
+      // 【v77 修复】搜索结果是旧结构（songmid/types/_types，无 meta），
+      // 必须与真实换源链路（getOtherSource 的 map(toNewMusicInfo)）做同一转换，
+      // 补齐 meta._qualitys，否则 getOnlineOtherSourceMusicUrl 预检直接 TypeError，
+      // 被探测 try/catch 吞掉后表现为"源地址全部失败"
+      candidates[source] = toNewMusicInfo(st.candidate) as LX.Music.MusicInfoOnline
     } else if (st.searched > 0 && st.failed == st.searched) {
       // 所有搜索请求都失败 → 该平台内置搜索接口异常（与用户音源无关）
       searchError[source] = true

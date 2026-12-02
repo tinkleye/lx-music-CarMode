@@ -4,6 +4,7 @@ import { toast } from '@/utils/tools'
 import Title from './Title'
 import List from './List'
 import { useI18n } from '@/lang'
+import { useWindowSize } from '@/utils/hooks'
 import { addListMusics, moveListMusics } from '@/core/list'
 import settingState from '@/store/setting/state'
 
@@ -31,6 +32,9 @@ export default forwardRef<MusicMultiAddModalType, MusicMultiAddModalProps>(({ on
   const t = useI18n()
   const dialogRef = useRef<DialogType>(null)
   const [selectInfo, setSelectInfo] = useState<SelectInfo>(initSelectInfo)
+  // 【v77】竖屏形态弹窗收紧到 72%（与 List 条目系数对齐）；横屏（车机）维持原自适应
+  const windowSize = useWindowSize()
+  const isPortrait = windowSize.height > windowSize.width
 
   useImperativeHandle(ref, () => ({
     show(selectInfo) {
@@ -74,7 +78,7 @@ export default forwardRef<MusicMultiAddModalType, MusicMultiAddModalProps>(({ on
   }
 
   return (
-    <Dialog ref={dialogRef} onHide={handleHide}>
+    <Dialog ref={dialogRef} onHide={handleHide} width={isPortrait ? '72%' : undefined}>
       {
         selectInfo.selectedList.length
           ? (<>

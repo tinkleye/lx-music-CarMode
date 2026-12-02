@@ -20,6 +20,7 @@ import {
   removeTempPlayList,
 } from '@/core/player/tempPlayList'
 import { getMusicUrl, getPicPath, getLyricInfo } from '@/core/music'
+import { getLocalFilePath } from '@/utils/music'
 import { consumePreloadCache } from '@/core/player/preloadCache'
 import { requestMsg } from '@/utils/message'
 import { getRandom } from '@/utils/common'
@@ -103,6 +104,13 @@ const getMusicPlayUrl = async(musicInfo: LX.Music.MusicInfo | LX.Download.ListIt
   if (!isRefresh && !isRetryed) {
     const preloadedUrl = consumePreloadCache(musicInfo)
     if (preloadedUrl) return preloadedUrl
+  }
+  // 【v77】本地音乐直读：文件在就直接返回本地路径，不闪"歌曲链接获取中"
+  // （该文案对在线歌才合理；本地音乐本就是本地加载。文件丢失时跳过短路，
+  // 继续走下方链路联网匹配换源——此时显示"获取中"才正确）
+  if (!isRefresh && !('progress' in musicInfo) && musicInfo.source == 'local') {
+    const localPath = await getLocalFilePath(musicInfo)
+    if (localPath) return localPath
   }
   setStatusText(global.i18n.t('player__getting_url'))
   addLoadTimeout()
