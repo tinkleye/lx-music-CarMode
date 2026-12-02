@@ -3,7 +3,7 @@ import listState from '@/store/list/state'
 import playerState from '@/store/player/state'
 import { getListMusics, getListMusicSync } from '@/utils/listManage'
 import { overwriteListMusics } from '@/core/list'
-import { playList, resetRandomNextMusicInfo } from '@/core/player/player'
+import { playList, playListById, resetRandomNextMusicInfo } from '@/core/player/player'
 import { isBlockedMusic, hasBlockRules } from '@/core/blockList'
 import { getData, saveData } from '@/plugins/storage'
 import { getRandom } from '@/utils/common'
@@ -52,6 +52,8 @@ const singerSkipCounts = new Map<string, number>()
 /** 本轮漫游中被降权的歌手 */
 const roamExcludedSingers = new Set<string>()
 const listeners = new Set<() => void>()
+/** 【v81】进入漫游前的来路记录（原播放列表 + 当时正在播的歌），关闭漫游时切回 */
+let prevPlay: { listId: string, musicId: string } | null = null
 
 const notify = () => {
   for (const listener of listeners) listener()
@@ -226,6 +228,14 @@ export const startRoam = async(options?: { localPool?: LX.Music.MusicInfo[] }) =
     return
   }
 
+  // 【v81】记录来路：进入漫游前的播放列表 + 正在播的歌（关闭漫游时切回）。
+  // 已在漫游中（换批次重开）不覆盖记录
+  const curListId = playerState.playInfo.playerListId
+  const curMusicInfo = playerState.playMusicInfo.musicInfo
+  if (curListId && curListId != ROAM_LIST_ID && curMusicInfo && !('progress' in curMusicInfo)) {
+    prevPlay = { listId: curListId, musicId: curMusicInfo.id }
+  }
+
   await overwriteListMusics(ROAM_LIST_ID, picked)
   state = {
     active: true,
@@ -266,11 +276,37 @@ export const dislikeRoamCurrent = async() => {
   }
 }
 
+/**
+ * 【v81】关闭漫游（A 方案）：清空漫游隐藏队列 + 切回进入漫游前的原列表。
+ * - 有来路记录 → 恢复到当时正在播的那首歌重新起播（歌被删则播列表第一首；
+ *   原列表也空则只清队列，当前歌播完自动停）；
+ * - 无来路记录（App 重启后残留漫游态再关闭）→ 只清队列，当前歌播完自动停。
+ * 不做进度续播。
+ */
 export const endRoam = async() => {
   state = { active: false, sourceDesc: '', poolSize: 0 }
   singerSkipCounts.clear()
   roamExcludedSingers.clear()
   await saveData(ROAM_STATE_KEY, state).catch(() => {})
+
+  // 清空漫游隐藏队列
+  await overwriteListMusics(ROAM_LIST_ID, []).catch(() => {})
+
+  // 切回原列表
+  const saved = prevPlay
+  prevPlay = null
+  if (saved) {
+    const stillThere = getListMusicSync(saved.listId).some(m => m.id == saved.musicId)
+    if (stillThere) {
+      await playListById(saved.listId, saved.musicId)
+    } else {
+      const list = getListMusicSync(saved.listId)
+      if (list.length) {
+        await playList(saved.listId, 0)
+      }
+      // 列表也空了：不切列表，当前歌播完队列已空自动停
+    }
+  }
   notify()
 }
 

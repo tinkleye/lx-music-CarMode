@@ -13,9 +13,6 @@ import RoamModeDialog from './RoamModeDialog'
 import type { DialogType } from '@/components/common/Dialog'
 
 const PADDING_H = 6
-// 【v62】滚动层显式宽度：足够容纳任意漫游来源文字，让 Text 完整渲染不被截断，
-// onTextLayout 才能量到真实文字宽（absolute 方案在 Yoga 测量时仍受父容器宽约束，无效）
-const MARQUEE_WIDTH = 2000
 
 /**
  * 【v55】歌曲漫游入口（横竖屏播放页 Header 共用）：
@@ -116,9 +113,10 @@ export default memo(({ size = 10 }: { size?: number }) => {
         onLongPress={handleLongPress}
         activeOpacity={0.6}
       >
-        {/* 【v68】未漫游时滚动层不设固定宽（auto），badge 背景条刚好包住文字；
-            漫游时才用大宽度让 Text 完整渲染量真实宽跑马灯 */}
-        <Animated.View style={[{ transform: [{ translateX }] }, isRoaming ? { width: MARQUEE_WIDTH } : null]}>
+        {/* 【v81】滚动层统一 auto 宽：v80 文案为「歌曲漫游·{模式名}」（<200px 上限），
+            badge 背景条恰好包住文字，与关闭态一致；跑马灯 effect 保留作超长文案兜底
+            （distance>4 才启动，短文案下不会触发；auto 宽未被截断时量出的即真实文字宽） */}
+        <Animated.View style={{ transform: [{ translateX }] }}>
           <Text
             size={size}
             color={isRoaming ? theme['c-primary-font'] : theme['c-button-font']}
