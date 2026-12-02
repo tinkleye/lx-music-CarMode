@@ -36,6 +36,9 @@ public class VoiceIntentService extends Service {
   private Thread readerThread;
   private Process logcatProcess;
 
+  /** 【v79】logcat 流断开后的重连退避序列（无授权时流会立即 EOF，授权补做后自动恢复） */
+  private static final long[] RECONNECT_DELAYS_MS = {3000, 10000, 30000};
+
   @Nullable
   @Override
   public IBinder onBind(Intent intent) {
@@ -77,21 +80,47 @@ public class VoiceIntentService extends Service {
     startForeground(NOTIFY_ID, notification);
   }
 
+  /**
+   * 【v79】读线程改为常驻循环：logcat 流意外结束（含无授权时立即 EOF、系统
+   * 杀掉 logcat 子进程等）不再静默退出，按 3s→10s→30s 退避重连；读到过真实
+   * 日志则重置退避。授权补做后无需重启 app 即可恢复（最多 30 秒）。
+   */
   private synchronized void startReader() {
     if (readerThread != null && readerThread.isAlive()) return;
     readerThread = new Thread(() -> {
-      try {
-        // -T 1 从最新一行开始，不回放历史日志（避免启动瞬间旧日志误触发）
-        logcatProcess = Runtime.getRuntime().exec(
-          new String[]{"logcat", "-T", "1", "-v", "brief", "SrSolution:D", "*:S"});
-        BufferedReader reader = new BufferedReader(
-          new InputStreamReader(logcatProcess.getInputStream()), 8192);
-        String line;
-        while (!Thread.currentThread().isInterrupted() && (line = reader.readLine()) != null) {
-          handleLogLine(line);
+      int fails = 0;
+      while (!Thread.currentThread().isInterrupted()) {
+        boolean gotLine = false;
+        try {
+          // -T 1 从最新一行开始，不回放历史日志（避免启动瞬间旧日志误触发）
+          logcatProcess = Runtime.getRuntime().exec(
+            new String[]{"logcat", "-T", "1", "-v", "brief", "SrSolution:D", "*:S"});
+          BufferedReader reader = new BufferedReader(
+            new InputStreamReader(logcatProcess.getInputStream()), 8192);
+          String line;
+          while (!Thread.currentThread().isInterrupted() && (line = reader.readLine()) != null) {
+            // 头部行不算真实日志：无授权时只有头部行，需保持退避节奏
+            if (!line.startsWith("---------")) gotLine = true;
+            handleLogLine(line);
+          }
+        } catch (Exception e) {
+          Log.w(TAG, "logcat reader exited", e);
+        } finally {
+          if (logcatProcess != null) {
+            logcatProcess.destroy();
+            logcatProcess = null;
+          }
         }
-      } catch (Exception e) {
-        Log.w(TAG, "logcat reader exited", e);
+        if (Thread.currentThread().isInterrupted()) break;
+        if (gotLine) fails = 0;
+        long delay = RECONNECT_DELAYS_MS[Math.min(fails, RECONNECT_DELAYS_MS.length - 1)];
+        fails++;
+        Log.w(TAG, "logcat stream ended, reconnect in " + delay + "ms");
+        try {
+          Thread.sleep(delay);
+        } catch (InterruptedException e) {
+          break;
+        }
       }
     });
     readerThread.setPriority(Thread.MIN_PRIORITY);
@@ -141,7 +170,10 @@ public class VoiceIntentService extends Service {
     JSONObject obj = new JSONObject(json);
     JSONObject intent = obj.optJSONObject("intent");
     if (intent == null) return;
-    String text = intent.optString("text", "");
+    // 【v79】intent.text 是 TTS 播报文案（"请欣赏..."），用户原话在 normal_text；
+    // 优先取原话，取不到再回退 text
+    String text = intent.optString("normal_text", "");
+    if (text.isEmpty()) text = intent.optString("text", "");
     if (text.isEmpty()) return;
     sendIntent("sr20051", text, intent.toString());
   }

@@ -476,27 +476,46 @@ public class UtilsModule extends ReactContextBaseJavaModule {
   }
 
   /**
-   * 【v72】检测 READ_LOGS 是否已授权（READ_LOGS 非运行时权限，只能由
-   * 车机助手等第三方工具 / adb 通过 pm grant 授予）。
-   * 实测方式：尝试 logcat -d 读几行，能读到日志即视为已授权。
+   * 【v72】检测 READ_LOGS 是否已授权（READ_LOGS 为 appop 类权限，需车机助手
+   * 等第三方工具 / adb 通过 appops set 授予）。
+   * 【v79】强校验：无授权时 logcat 仍可用，但只会回显各 buffer 头部行
+   * （"--------- beginning of ..."）与本 app 自身日志，旧检测（行数>=5）会把
+   * 头部行误判为已授权。改为 threadtime 格式解析 pid 列，只有出现
+   * 「其他进程」的真实日志行才判定为真授权。
    */
   @ReactMethod
   public void isVoiceLogReadable(final Promise promise) {
     new Thread(() -> {
       boolean granted = false;
+      BufferedReader reader = null;
+      Process p = null;
       try {
-        Process p = Runtime.getRuntime().exec(new String[]{"logcat", "-d", "-t", "10"});
-        BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()));
-        int lines = 0;
-        while (reader.readLine() != null) {
-          lines++;
-          if (lines >= 5) break;
+        int myPid = android.os.Process.myPid();
+        p = Runtime.getRuntime().exec(
+          new String[]{"logcat", "-d", "-v", "threadtime", "-t", "200"});
+        reader = new BufferedReader(new InputStreamReader(p.getInputStream()));
+        String line;
+        while ((line = reader.readLine()) != null) {
+          if (line.startsWith("---------")) continue; // 各 buffer 头部行
+          String[] fields = line.trim().split("\\s+");
+          // threadtime 格式: date time pid tid level tag...
+          if (fields.length < 5) continue;
+          int pid;
+          try {
+            pid = Integer.parseInt(fields[2]);
+          } catch (NumberFormatException e) {
+            continue;
+          }
+          if (pid == myPid) continue; // 本 app 自身日志
+          granted = true; // 出现其他进程的真实日志行 = 真授权
+          break;
         }
-        reader.close();
         p.waitFor();
-        granted = lines >= 5;
       } catch (Exception e) {
         Log.w("Utils", "isVoiceLogReadable failed", e);
+      } finally {
+        try { if (reader != null) reader.close(); } catch (Exception ignore) {}
+        if (p != null) p.destroy();
       }
       promise.resolve(granted);
     }).start();

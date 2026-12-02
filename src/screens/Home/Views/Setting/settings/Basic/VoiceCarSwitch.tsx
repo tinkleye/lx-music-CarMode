@@ -13,8 +13,11 @@ import Dialog, { type DialogType } from '@/components/common/Dialog'
 import Button from '@/components/common/Button'
 import Text from '@/components/common/Text'
 
-/** READ_LOGS 授权命令（车机助手等第三方 ADB 工具执行，与「所有文件访问」授权同渠道） */
-export const GRANT_CMD = 'adb shell pm grant cn.toside.music.mobile android.permission.READ_LOGS'
+/**
+ * 【v79】READ_LOGS 授权命令。READ_LOGS 是 appop 类权限，`pm grant` 对它不生效，
+ * 必须用 `appops set`（车机助手权限助手/自定义命令、adb 均可执行）。
+ */
+export const GRANT_CMD = 'adb shell appops set cn.toside.music.mobile READ_LOGS allow'
 
 /**
  * 【v73】星途语音开关（共享组件）：
@@ -41,7 +44,10 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
 
   const grantAndStart = () => {
     updateSetting({ [settingKey]: true } as any)
-    setVoiceIntentService(true)
+    // 【v79】启动失败可见化，不再静默吞掉
+    setVoiceIntentService(true)?.catch(() => {
+      toast(t('voice_service_start_failed'))
+    })
     toast(t('setting_basic_voice_search_car_granted'))
     dialogRef.current?.setVisible(false)
   }
@@ -50,7 +56,7 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
     if (!val) {
       updateSetting({ [settingKey]: false } as any)
       // 另一个开关仍开启时服务继续运行
-      if (!isServiceNeeded()) setVoiceIntentService(false)
+      if (!isServiceNeeded()) setVoiceIntentService(false)?.catch(() => {})
       return
     }
     const ok = await isVoiceLogReadable()

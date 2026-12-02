@@ -7,6 +7,7 @@ import { playNext, playPrev, play, pause } from '@/core/player/player'
 import { startRoam } from '@/core/roam'
 import { LIST_IDS } from '@/config/constant'
 import { toast } from '@/utils/tools'
+import { AppState } from 'react-native'
 import { isVoiceLogReadable, setVoiceIntentService, onVoiceIntent } from '@/utils/nativeModules/utils'
 
 /**
@@ -344,6 +345,10 @@ let inited = false
 /**
  * 应用启动时挂事件监听（订阅一次，运行时按开关状态过滤）；
  * 开关任一开启时复检权限：通过则拉起服务，失败则提示重新授权。
+ *
+ * 【v79】服务自愈：app 回前台时若开关仍开启，静默复检授权并幂等拉起服务
+ * （原生 startReader 自带线程存活检查，重复拉起无害）——修复"服务被系统
+ * 杀死后无人复活"的缺口，不打扰、不弹窗。
  */
 export const initVoiceIntent = () => {
   if (inited) return
@@ -353,14 +358,30 @@ export const initVoiceIntent = () => {
     else if (params.type == 'sr20051') handleSr20051(params.text, params.intent)
   })
 
-  const setting = settingState.setting
-  if (setting['common.voiceSearchCar'] || setting['common.voiceControlCar']) {
+  const isVoiceEnabled = () =>
+    settingState.setting['common.voiceSearchCar'] || settingState.setting['common.voiceControlCar']
+
+  // 【v79】服务自愈：回前台静默复检授权并幂等拉起服务（不打扰、不弹窗）
+  AppState.addEventListener('change', state => {
+    if (state != 'active') return
+    if (!isVoiceEnabled()) return
+    void isVoiceLogReadable().then(ok => {
+      if (!ok) return
+      setVoiceIntentService(true)?.catch(() => {
+        toast(global.i18n.t('voice_service_start_failed'))
+      })
+    })
+  })
+
+  if (isVoiceEnabled()) {
     void isVoiceLogReadable().then(ok => {
       if (!ok) {
         toast(global.i18n.t('voice_need_grant'))
         return
       }
-      setVoiceIntentService(true)
+      setVoiceIntentService(true)?.catch(() => {
+        toast(global.i18n.t('voice_service_start_failed'))
+      })
     })
   }
 }

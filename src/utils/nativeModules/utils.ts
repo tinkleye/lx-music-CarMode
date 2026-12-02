@@ -124,8 +124,9 @@ export const requestAllFilesAccess = async() => new Promise<boolean>((resolve) =
 // 【v72】星途语音搜歌：READ_LOGS 权限检测（logcat 试读）与服务启停
 export const isVoiceLogReadable = UtilsModule.isVoiceLogReadable as () => Promise<boolean>
 
+// 【v79】不再静默吞异常：调用方负责 catch 并提示（voice_service_start_failed）
 export const setVoiceIntentService = (enable: boolean) => {
-  UtilsModule.setVoiceIntentService(enable)?.catch(() => {})
+  return UtilsModule.setVoiceIntentService(enable) as Promise<boolean>
 }
 
 export interface VoiceIntentParams {

@@ -8,7 +8,8 @@ import { COMPONENT_IDS } from '@/config/constant'
 import DrawerLayoutFixed, { type DrawerLayoutFixedType } from '@/components/common/DrawerLayoutFixed'
 import { scaleSizeW } from '@/utils/pixelRatio'
 
-const MAX_WIDTH = scaleSizeW(300)
+// 【v79】与排行榜竖屏抽屉对齐（上限 scaleSizeW(200)），修复竖屏下抽屉占屏过半
+const MAX_WIDTH = scaleSizeW(200)
 
 const Content = () => {
   const drawer = useRef<DrawerLayoutFixedType>(null)
@@ -36,7 +37,7 @@ const Content = () => {
   return (
     <DrawerLayoutFixed
       ref={drawer}
-      widthPercentage={0.7}
+      widthPercentage={0.55}
       widthPercentageMax={MAX_WIDTH}
       visibleNavNames={[COMPONENT_IDS.home]}
       // drawerWidth={width}
