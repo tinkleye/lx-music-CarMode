@@ -11,6 +11,7 @@ import { pop } from '@/navigation'
 import commonState from '@/store/common/state'
 import { NAV_SHEAR_NATIVE_IDS } from '@/config/constant'
 import { createStyle } from '@/utils/tools'
+import { scaleSizeW, scaleSizeH } from '@/utils/pixelRatio'
 import { playPrev, playNext, togglePlay } from '@/core/player/player'
 import { getPlayBarCoverRect } from '@/utils/coverTransition'
 
@@ -29,10 +30,20 @@ import RoamBadge from '@/screens/PlayDetail/components/RoamBadge'
 // 中部：进度条 + 两端时间
 // 底部：播放模式 / 上一首 / 大圆形播放键 / 下一首 / 当前播放列表，以及一行小功能按钮
 
-const TimeText = ({ timeStr }: { timeStr: string }) => {
-  const theme = useTheme()
-  return <Text size={12} color={theme['c-500']}>{timeStr}</Text>
-}
+// 【v86】底部区块尺寸一律用「已换算成 dp 的常量 + 内联样式」，
+// 因为 createStyle 会把数值再按 scaleSizeW/H 放大一次（坑：dp 常量写进 createStyle 会双倍缩放），
+// 这样 index.tsx 的封面预算才能和真实渲染高度严格对上。
+// 功能行按钮容器：原来沿用 Header 的 BTN_WIDTH（scaleSizeW(42)，约 60dp），图标才 20dp，
+// 白占高度；收紧到约 44dp（仍满足触控），省下的给封面
+export const SUB_ROW_H = scaleSizeW(30)
+// 封面区 ↔ 底部区块间距（原设计值 10）
+export const BODY_GAP = scaleSizeW(8)
+// 底部区块内部两处间距（原设计值 10）
+export const BOTTOM_GAP = scaleSizeW(6)
+// 底部留白（原设计值 12）
+export const BOTTOM_PAD = scaleSizeH(8)
+// 进度条两端时间列宽（防进度变化时进度条左右跳动）
+export const TIME_COL_W = scaleSizeW(28)
 
 export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowPlayList: () => void }) => {
   const theme = useTheme()
@@ -105,7 +116,7 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
   const sideBtnSize = bigPlaySize * 0.55
 
   return (
-    <View style={styles.container} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_player}>
+    <View style={[styles.container, { gap: BODY_GAP }]} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_player}>
       {/* 【v74】封面区垂直居中：infoArea 占满剩余空间并居中 infoRow，
           封面不再贴顶，也不受固定上边距限制；底部控制区保持贴底
           【v82】删除 v76 负边距（它把封面硬拉向屏幕顶、留白全挤在封面与播放条
@@ -165,15 +176,14 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
 
       {/* 【v73】控制区贴底：进度条+控制行+功能行包进底部容器，
           marginTop auto 推到底缘，底部留 12px；封面与控制区之间自然留白 */}
-      <View style={styles.bottomBlock}>
-        <View style={styles.progressWrap}>
-          <View style={styles.progress}>
+      <View style={[styles.bottomBlock, { gap: BOTTOM_GAP, paddingBottom: BOTTOM_PAD }]}>
+        {/* 【v86】时间并入进度条同一行（左当前/右总长），不再单独占一行；进度条与播放键更贴近 */}
+        <View style={[styles.progressRow, { gap: 6 }]}>
+          <Text size={12} color={theme['c-500']} style={[styles.timeNow, { minWidth: TIME_COL_W }]}>{nowPlayTimeStr}</Text>
+          <View style={styles.progressBar}>
             <CarProgress />
           </View>
-          <View style={styles.timeRow}>
-            <TimeText timeStr={nowPlayTimeStr} />
-            <TimeText timeStr={maxPlayTimeStr} />
-          </View>
+          <Text size={12} color={theme['c-500']} style={[styles.timeMax, { minWidth: TIME_COL_W }]}>{maxPlayTimeStr}</Text>
         </View>
 
         <View style={styles.controlsRow}>
@@ -196,14 +206,14 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
           <Btn icon="menu" onPress={onShowPlayList} />
         </View>
 
-        <View style={styles.subRow}>
-          <TimeoutExitBtn />
-          <MusicAddBtn />
-          <CommentBtn />
-          <DesktopLyricBtn />
+        <View style={[styles.subRow, { height: SUB_ROW_H }]}>
+          <TimeoutExitBtn boxSize={SUB_ROW_H} />
+          <MusicAddBtn boxSize={SUB_ROW_H} />
+          <CommentBtn boxSize={SUB_ROW_H} />
+          <DesktopLyricBtn boxSize={SUB_ROW_H} />
           {/* 【v51】屏蔽歌手图标放到歌词按钮右边 */}
-          <BlockSingerBtn size={20} />
-          <Btn icon="slider" onPress={showSetting} />
+          <BlockSingerBtn size={18} />
+          <Btn icon="slider" boxSize={SUB_ROW_H} onPress={showSetting} />
         </View>
       </View>
       <SettingPopup ref={popupRef} position="left" direction="horizontal" />
@@ -216,7 +226,8 @@ const styles = createStyle({
     flex: 1,
     // 【v73】控制区贴底布局：不再整体垂直居中，底部容器 marginTop auto 推到底
     justifyContent: 'flex-start',
-    gap: 10,
+    // 【v86】10 → 8：封面区与底部的空隙也算进预算，压紧
+    gap: 8,
     paddingLeft: 12,
     paddingRight: 16,
   },
@@ -225,8 +236,10 @@ const styles = createStyle({
     flexGrow: 0,
     flexShrink: 0,
     marginTop: 'auto',
-    gap: 10,
-    paddingBottom: 12,
+    // 【v86】10 → 6：进度条/播放键/功能行三块贴紧
+    gap: 6,
+    // 【v86】12 → 8
+    paddingBottom: 8,
   },
   // 【v74】封面区容器：占满控制区以外的剩余空间，把 infoRow 垂直居中
   infoArea: {
@@ -263,18 +276,22 @@ const styles = createStyle({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  progressWrap: {
+  // 【v86】进度条行：时间在两端、进度条占满中间（原时间单独一行，白占 17dp）
+  progressRow: {
     flexGrow: 0,
     flexShrink: 0,
-  },
-  progress: {
-    paddingHorizontal: 10,
-  },
-  timeRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: 10,
+    alignItems: 'center',
+    paddingHorizontal: 4,
   },
+  progressBar: {
+    flex: 1,
+  },
+  // 时间列宽度由内联 TIME_COL_W 给（createStyle 会对数值再缩放，这里只留对齐）
+  timeNow: {
+    textAlign: 'right',
+  },
+  timeMax: {},
   controlsRow: {
     flexGrow: 0,
     flexShrink: 0,
@@ -287,6 +304,7 @@ const styles = createStyle({
   subRow: {
     flexGrow: 0,
     flexShrink: 0,
+    // 行高由内联 SUB_ROW_H 给（dp 常量不能再进 createStyle，会被二次缩放）
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

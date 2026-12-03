@@ -8,7 +8,9 @@ import { useProgress } from '@/store/player/hook'
 // 原来的进度条可视高度只有 3.6px、触摸区约 24px，车机上很难拖准，也看不出进度。
 // 这里做成「8px 粗条 + 大圆点 + 46px 触摸区」，点按可跳转、按住可拖动。
 
-const TOUCH_HEIGHT = 46
+// 【v86】触摸区 46 → 42：条 8 / 圆点 20，上下仍余 17dp；省下高度给封面
+const TOUCH_HEIGHT = 42
+export const CAR_PROGRESS_HEIGHT = TOUCH_HEIGHT
 const BAR_HEIGHT = 8
 const DOT_SIZE = 20
 

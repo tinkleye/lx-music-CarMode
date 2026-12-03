@@ -4,7 +4,7 @@ import { screenkeepAwake, screenUnkeepAwake } from '@/utils/nativeModules/utils'
 import StatusBar from '@/components/common/StatusBar'
 import MoreBtn from './MoreBtn'
 
-import Header, { HEADER_HEIGHT } from './components/Header'
+import Header from './components/Header'
 import { setComponentId } from '@/core/common'
 import { COMPONENT_IDS } from '@/config/constant'
 import PageContent from '@/components/PageContent'
@@ -14,7 +14,8 @@ import Pic from './Pic'
 // import ControlBtn from './ControlBtn'
 import Lyric from './Lyric'
 import Player from './Player'
-import CarPlayer from './CarPlayer'
+import CarPlayer, { SUB_ROW_H, BODY_GAP, BOTTOM_GAP, BOTTOM_PAD } from './CarPlayer'
+import { CAR_PROGRESS_HEIGHT } from './CarProgress'
 import CarPlayList from './CarPlayList'
 import CarImmersiveLyric from './CarImmersiveLyric'
 import Aside from '@/screens/Home/Horizontal/Aside'
@@ -92,30 +93,25 @@ export default memo(({ componentId }: { componentId: string }) => {
   if (carMode) {
     // 【改造】车机模式：左侧常驻导航栏 + 播放区 + 歌词
     // 左栏：默认显示封面(黑胶)/歌名/进度条/大播放按钮，点「播放列表」按钮时换成当前播放队列
-    // 【v73】封面「扣减法」自适应：按车机高度精确算封面可用空间，
-    // 控制区贴底（见 CarPlayer bottomBlock），中间自然留白。
-    // 列高构成：infoRow(=coverSize) + gap + progress+timeRow(63) + gap + controls(bigPlay) + gap + subRow(28) + 底部预留
-    const contentH = winHeight - statusBarHeight - HEADER_HEIGHT
-    const GAP = 10
-    // 【v82】真居中：不再预留顶隙（v80 的 TOP_GAP 机制在车机沉浸全屏下被状态栏高度摊薄，
-    // 实车实测仍贴顶）。TOP_GAP=0 后封面在可用空间内对称居中——
-    // 底部离播放条多远，顶部就离屏幕顶多远，与状态栏高度无关
-    const TOP_GAP = 0
-    const PROGRESS_H = 46
-    // 【v85】时间行（02:27 / 04:11）此前漏算，实际列高超出预算 → infoArea 被压缩、
-    // 封面块顶部被 carLeft(overflow:hidden) 裁掉 = "贴顶"（居中机制无剩余空间从未生效）
-    const TIME_ROW_H = 17
-    const SUBROW_H = 28
-    const BOTTOM_PAD = 12
-    // 【v85】结构性居中余量：无论测量/行高偏差多少，都保证 infoArea 有剩余空间可对称居中，
-    // 偏差只会吃掉余量、不会再吃掉居中（对齐坑册"flex 结构性免疫"思路）
-    const CENTER_SLACK = contentH * 0.1
-    const budget = contentH - (TOP_GAP + GAP * 3 + PROGRESS_H + TIME_ROW_H + SUBROW_H + BOTTOM_PAD) - CENTER_SLACK
+    // 【v73】封面「扣减法」自适应：按车机高度精确算封面可用空间，控制区贴底。
+    // 【v86】两处虚扣修正 + 底部紧凑化（详见 06-pitfalls 第四十一节）：
+    // 1) 车机分支根容器只加 statusBar padding，**不渲染 Header**，原公式却减了 HEADER_HEIGHT（≈60dp）→ 白扣
+    // 2) SUBROW_H 曾写 28，实际是 Btn 容器高（≈60dp）→ 预算虚报，列高溢出、封面被裁 = 贴顶真因
+    // 3) 时间并入进度条同行、底部各间距压紧、功能行容器收紧到 SUB_ROW_H
+    const contentH = winHeight - statusBarHeight
+    // 以下尺寸全部来自 CarPlayer 导出的 dp 常量（已换算），与真实渲染严格一致：
+    // infoArea ↔ bottomBlock 间距、底部区块内部两处间距、进度条行高、功能行行高、底部留白
+    const PROGRESS_ROW_H = CAR_PROGRESS_HEIGHT
+    // 【v85】结构性居中余量：保证 infoArea 有剩余空间可对称居中，
+    // 偏差只吃余量、不吃居中。【v86】10% → 5%（余量本身也从封面预算里扣，10% 太伤封面）
+    const CENTER_SLACK = contentH * 0.05
+    const budget = contentH - (BODY_GAP + PROGRESS_ROW_H + BOTTOM_GAP * 2 + SUB_ROW_H + BOTTOM_PAD) - CENTER_SLACK
     // 大播放键 = cover*0.5（在 64~140 clamp 内时，cover = budget/1.5）
     let coverSize = budget / 1.5
     if (coverSize * 0.5 < 64) coverSize = budget - 64
     else if (coverSize * 0.5 > 140) coverSize = budget - 140
-    coverSize = Math.min(coverSize, winWidth * 0.18, 340)
+    // 【v86】宽度钳制 0.18/340 → 0.24/400：窄屏不会再把封面硬压小
+    coverSize = Math.min(coverSize, winWidth * 0.24, 400)
     // 极矮屏兜底：不低于 min(160, 内容高*25%)，保证不溢出也不至于看不见
     coverSize = Math.max(coverSize, Math.min(160, contentH * 0.25))
     return (

@@ -8,16 +8,19 @@ import { HEADER_HEIGHT } from '@/config/constant'
 export const BTN_WIDTH = scaleSizeW(HEADER_HEIGHT)
 export const BTN_ICON_SIZE = 20
 
-export default ({ icon, size, color, onPress, onLongPress }: {
+export default ({ icon, size, boxSize, color, onPress, onLongPress }: {
   icon: string
   size?: number
+  /** 【v86】容器方块边长（默认沿用 Header 尺寸；功能行传更紧凑的值，图标不变） */
+  boxSize?: number
   color?: string
   onPress: () => void
   onLongPress?: () => void
 }) => {
   const theme = useTheme()
+  const box = boxSize ?? BTN_WIDTH
   return (
-    <TouchableOpacity style={{ ...styles.cotrolBtn, width: BTN_WIDTH, height: BTN_WIDTH }} activeOpacity={0.5} onPress={onPress} onLongPress={onLongPress}>
+    <TouchableOpacity style={{ ...styles.cotrolBtn, width: box, height: box }} activeOpacity={0.5} onPress={onPress} onLongPress={onLongPress}>
       <Icon name={icon} color={color ?? theme['c-550']} size={size ?? BTN_ICON_SIZE} />
     </TouchableOpacity>
   )

@@ -7,7 +7,7 @@ import { updateSetting } from '@/core/common'
 import settingState from '@/store/setting/state'
 
 
-export default memo(() => {
+export default memo(({ boxSize }: { boxSize?: number }) => {
   const enabledLyric = useSettingValue('desktopLyric.enable')
   const desktopLyricEnableRef = useRef<DesktopLyricEnableType>(null)
   const update = () => {
@@ -22,7 +22,7 @@ export default memo(() => {
 
   return (
     <>
-      <Btn icon={enabledLyric ? 'lyric-on' : 'lyric-off'} onPress={update} onLongPress={updateLock} />
+      <Btn icon={enabledLyric ? 'lyric-on' : 'lyric-off'} boxSize={boxSize} onPress={update} onLongPress={updateLock} />
       <DesktopLyricEnable ref={desktopLyricEnableRef} />
     </>
   )

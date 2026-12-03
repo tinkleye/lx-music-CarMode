@@ -214,11 +214,14 @@ export default ({ musics, groupBy, onPlaySongs, paged = false, numColumns = 1 }:
           paged
             ? (
                 <>
-                  <Text numberOfLines={1} style={{ ...styles.pageSongName, color: isPlaying ? theme['c-primary'] : theme['c-font'] }}>{e.info.name}</Text>
-                  {/* 【v85】第二列：音质徽章 + 歌手；行尾时长，对齐歌曲页信息量 */}
-                  <View style={styles.pageSub}>
-                    {qualityBadge ? <Badge>{qualityBadge}</Badge> : null}
-                    <Text numberOfLines={1} style={{ ...styles.pageSongSinger, color: theme['c-font-label'] }}>{e.info.singer}</Text>
+                  {/* 【v86】对齐歌曲页 ListItem 结构：歌名在上，音质徽章+歌手小字在下一行。
+                      v85 把二者排成并列的中间列（flex 1.2 / flex 1），信息离歌名远、像多一列 */}
+                  <View style={styles.pageItemInfo}>
+                    <Text numberOfLines={1} style={{ ...styles.pageSongName, color: isPlaying ? theme['c-primary'] : theme['c-font'] }}>{e.info.name}</Text>
+                    <View style={styles.pageSub}>
+                      {qualityBadge ? <Badge>{qualityBadge}</Badge> : null}
+                      <Text numberOfLines={1} style={{ ...styles.pageSongSinger, color: theme['c-font-label'] }}>{e.info.singer}</Text>
+                    </View>
                   </View>
                   <Text numberOfLines={1} style={{ ...styles.pageDuration, color: theme['c-font-label'] }}>{e.info.interval ?? ''}</Text>
                 </>
@@ -418,24 +421,30 @@ const styles = createStyle({
   },
   pageSongName: {
     // 【v84】13 → 15：歌单歌名同字号
+    // 【v86】去掉 flex：改由 pageItemInfo 竖排承载（歌名一行、小字一行）
     fontSize: 15,
-    flex: 1.2,
+  },
+  // 【v86】横屏歌曲行信息列：歌名 + 小字行竖排（对齐歌曲页 ListItem.itemInfo）
+  pageItemInfo: {
+    flexGrow: 1,
+    flexShrink: 1,
   },
   pageSongSinger: {
     // 【v84】11 → 12：歌单歌手同字号
-    // 【v85】改在 pageSub 内与徽章同行：去掉 flex:1/右对齐，改收缩截断
+    // 【v86】与徽章同行，收缩截断即可
     fontSize: 12,
     flexShrink: 1,
   },
-  // 【v85】横屏歌曲行第二列容器：音质徽章 + 歌手
+  // 【v86】横屏歌曲行小字行：音质徽章 + 歌手（竖排在歌名下方，不再是独立列）
   pageSub: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
+    marginTop: 2,
   },
-  // 【v85】横屏歌曲行时长（行尾，右对齐；约 5 字符宽防抖动）
+  // 【v86】横屏歌曲行时长（行尾，右对齐；约 5 字符宽防抖动）
   pageDuration: {
+    marginLeft: 8,
     fontSize: 12,
     minWidth: 46,
     textAlign: 'right',

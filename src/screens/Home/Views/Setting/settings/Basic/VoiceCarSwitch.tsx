@@ -256,7 +256,7 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
         <View style={styles.btns}>
           {/* 【v83】一键授权为主按钮；手动命令路径保留兜底 */}
           <Button
-            style={{ ...styles.btn, backgroundColor: theme['c-primary'], flex: 1 }}
+            style={{ ...styles.btn, backgroundColor: theme['c-primary'] }}
             disabled={granting}
             onPress={handleGrantViaAdb}>
             <Text color={grantFont}>{granting ? t('voice_grant_running') : t('voice_grant_btn')}</Text>
@@ -349,10 +349,15 @@ const styles = createStyle({
     justifyContent: 'flex-end',
     alignItems: 'center',
   },
+  // 【v86】按钮回归自然宽度（去掉 flex:1，原来会拉满一行）+ 文字居中：
+  // Button 是裸 Pressable，不带居中，必须显式 alignItems/justifyContent（先例 DirBrowser/FolderPickerModal）
   btn: {
-    paddingVertical: 9,
+    minWidth: 110,
+    paddingVertical: 10,
     paddingHorizontal: 14,
     borderRadius: 4,
     marginLeft: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 })

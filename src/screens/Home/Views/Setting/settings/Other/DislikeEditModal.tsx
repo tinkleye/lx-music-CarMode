@@ -119,8 +119,12 @@ export default forwardRef<DislikeEditModalType, DislikeEditModalProps>(({ onSave
               </View>
             </ScrollView>
             <View style={styles.btns}>
-              <Button style={{ ...styles.btn, backgroundColor: theme['c-button-background'] }} onPress={handleCancel}>
-                <Text size={14} color={theme['c-button-font']}>{t('cancel')}</Text>
+              {/* 【v86】取消按钮改描边幽灵样式：输入框与按钮原是同 token 同色，
+                  只改确认按钮等于把取消留在"同色堆"里；描边拉开层次，文字用 c-font 保证透明底可读 */}
+              <Button
+                style={{ ...styles.btn, borderWidth: 1, borderColor: theme['c-500'], backgroundColor: 'transparent' }}
+                onPress={handleCancel}>
+                <Text size={14} color={theme['c-font']}>{t('cancel')}</Text>
               </Button>
               {/* 【v85】确认按钮改实底主色：输入框底色与 c-button-background 是同一 token，
                   三个元素同色不好看；实底主色拉开层次（文字色按亮度自适应黑/白） */}
@@ -159,6 +163,9 @@ const styles = createStyle({
     justifyContent: 'center',
     paddingBottom: 15,
     paddingLeft: 15,
+    paddingRight: 15,
+    // 【v86】两个按钮原来各带 marginRight 15，右边多出 15dp 不对称；改 gap 统一间距
+    gap: 12,
     flexGrow: 0,
     flexShrink: 0,
   },
@@ -166,7 +173,7 @@ const styles = createStyle({
     flex: 1,
     padding: 10,
     alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: 4,
-    marginRight: 15,
   },
 })

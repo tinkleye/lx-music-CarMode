@@ -4,7 +4,7 @@ import playerState from '@/store/player/state'
 import Btn from './Btn'
 
 
-export default () => {
+export default ({ boxSize }: { boxSize?: number }) => {
   const musicAddModalRef = useRef<MusicAddModalType>(null)
 
   const handleShowMusicAddModal = () => {
@@ -19,7 +19,7 @@ export default () => {
 
   return (
     <>
-      <Btn icon="add-music" onPress={handleShowMusicAddModal} />
+      <Btn icon="add-music" boxSize={boxSize} onPress={handleShowMusicAddModal} />
       <MusicAddModal ref={musicAddModalRef} />
     </>
   )

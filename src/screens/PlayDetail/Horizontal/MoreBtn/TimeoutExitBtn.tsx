@@ -4,7 +4,7 @@ import { useTheme } from '@/store/theme/hook'
 import Btn from './Btn'
 
 
-export default memo(() => {
+export default memo(({ boxSize }: { boxSize?: number }) => {
   const theme = useTheme()
   const modalRef = useRef<TimeoutExitEditModalType>(null)
 
@@ -16,7 +16,7 @@ export default memo(() => {
 
   return (
     <>
-      <Btn icon="music_time" color={timeInfo.active ? theme['c-primary-font-active'] : theme['c-font-label']} onPress={handleShow} />
+      <Btn icon="music_time" boxSize={boxSize} color={timeInfo.active ? theme['c-primary-font-active'] : theme['c-font-label']} onPress={handleShow} />
       <TimeoutExitEditModal ref={modalRef} timeInfo={timeInfo} />
     </>
   )
