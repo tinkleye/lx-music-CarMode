@@ -3,7 +3,7 @@ import settingState from '@/store/setting/state'
 import { useI18n } from '@/lang'
 import { createStyle, clipboardWriteText, toast } from '@/utils/tools'
 import { memo, useRef, useState } from 'react'
-import { View } from 'react-native'
+import { ScrollView, View } from 'react-native'
 import { useSettingValue } from '@/store/setting/hook'
 import { useTheme } from '@/store/theme/hook'
 import { isVoiceLogReadable, setVoiceIntentService, getVoiceAuthDiag, grantReadLogsViaAdb, adbShell, type VoiceAuthDiag } from '@/utils/nativeModules/utils'
@@ -21,6 +21,22 @@ import Text from '@/components/common/Text'
  */
 export const GRANT_CMD_PM = 'adb shell pm grant cn.toside.music.mobile android.permission.READ_LOGS'
 export const VERIFY_CMD = 'adb shell dumpsys package cn.toside.music.mobile | grep READ_LOGS'
+
+// 【v83 UI 修复】实心主色底按钮的文字色按感知亮度取黑/白
+// （坑册：c-primary 底配 c-button-font 同色系糊在一起；先例 FolderPickerModal 确认按钮）
+const parseRgb = (c: string): [number, number, number] | null => {
+  const m = c.match(/rgba?\(([^)]+)\)/)
+  if (!m) return null
+  const parts = m[1].split(',').map(s => parseFloat(s.trim()))
+  if (Number.isNaN(parts[0])) return null
+  return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0]
+}
+const getContrastFont = (primary: string) => {
+  const rgb = parseRgb(primary)
+  if (!rgb) return '#ffffff'
+  const lum = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
+  return lum > 150 ? '#000000' : '#ffffff'
+}
 
 /**
  * 【v73】星途语音开关（共享组件）：
@@ -175,6 +191,9 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
     ? theme['c-font-label']
     : theme['c-500']
 
+  // 【v83 UI 修复】一键授权按钮实底主色 → 文字色按亮度自适应黑/白
+  const grantFont = getContrastFont(theme['c-primary'])
+
   return (
     <>
       <View style={styles.content}>
@@ -184,8 +203,10 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
           helpDesc={t(descKey as Parameters<typeof t>[0])}
           onChange={handleChange} />
       </View>
-      <Dialog ref={dialogRef} title={t('setting_basic_voice_search_car_dialog_title')}>
-        <View style={styles.dialogContent}>
+      {/* 【v83 UI 修复】fullHeight：内容加高后默认 maxHeight 78% 横屏必截断（先例 UserApiEditModal） */}
+      <Dialog ref={dialogRef} title={t('setting_basic_voice_search_car_dialog_title')} fullHeight>
+        {/* 【v83 UI 修复】内容包 ScrollView，超高时在弹窗内滚动（先例 UserApiEditModal List） */}
+        <ScrollView style={styles.dialogScroll} contentContainerStyle={styles.dialogContent}>
           <Text style={styles.desc}>{t('setting_basic_voice_search_car_dialog_desc')}</Text>
           {/* 【v83】主命令单条（appops 已删）；验证命令降为可选诊断 */}
           <View style={{ ...styles.cmdBox, backgroundColor: theme['c-primary-background'] }}>
@@ -232,13 +253,13 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
               style={{ ...styles.btn, backgroundColor: theme['c-primary'], flex: 1 }}
               disabled={granting}
               onPress={handleGrantViaAdb}>
-              <Text color={theme['c-button-font']}>{granting ? t('voice_grant_running') : t('voice_grant_btn')}</Text>
+              <Text color={grantFont}>{granting ? t('voice_grant_running') : t('voice_grant_btn')}</Text>
             </Button>
             <Button style={{ ...styles.btn, backgroundColor: theme['c-button-background'] }} onPress={handleRecheck}>
               <Text color={theme['c-button-font']}>{t('setting_basic_voice_search_car_recheck')}</Text>
             </Button>
           </View>
-        </View>
+        </ScrollView>
       </Dialog>
     </>
   )
@@ -247,6 +268,12 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
 const styles = createStyle({
   content: {
     marginTop: 5,
+  },
+  // 【v83 UI 修复】ScrollView 本体：flexGrow0 + flexShrink1（先例 UserApiEditModal List.scrollView），
+  // 内容不超高时随内容、超高时被弹窗 maxHeight 压缩，内部滚动
+  dialogScroll: {
+    flexGrow: 0,
+    flexShrink: 1,
   },
   dialogContent: {
     paddingHorizontal: 15,
