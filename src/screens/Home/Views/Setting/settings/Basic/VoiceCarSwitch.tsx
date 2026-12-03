@@ -3,7 +3,7 @@ import settingState from '@/store/setting/state'
 import { useI18n } from '@/lang'
 import { createStyle, clipboardWriteText, toast } from '@/utils/tools'
 import { memo, useRef, useState } from 'react'
-import { ScrollView, View } from 'react-native'
+import { ScrollView, View, useWindowDimensions } from 'react-native'
 import { useSettingValue } from '@/store/setting/hook'
 import { useTheme } from '@/store/theme/hook'
 import { isVoiceLogReadable, setVoiceIntentService, getVoiceAuthDiag, grantReadLogsViaAdb, adbShell, type VoiceAuthDiag } from '@/utils/nativeModules/utils'
@@ -193,6 +193,8 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
 
   // 【v83 UI 修复】一键授权按钮实底主色 → 文字色按亮度自适应黑/白
   const grantFont = getContrastFont(theme['c-primary'])
+  // 【v83 二次修复】ScrollView 必须受显式高度约束才会滚动（坑册 v45 坑3/v63 坑4）
+  const { height: winH } = useWindowDimensions()
 
   return (
     <>
@@ -205,9 +207,12 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
       </View>
       {/* 【v83 UI 修复】fullHeight：内容加高后默认 maxHeight 78% 横屏必截断（先例 UserApiEditModal） */}
       <Dialog ref={dialogRef} title={t('setting_basic_voice_search_car_dialog_title')} fullHeight>
-        {/* 【v83 UI 修复】内容包 ScrollView，超高时在弹窗内滚动（先例 UserApiEditModal List） */}
-        <ScrollView style={styles.dialogScroll} contentContainerStyle={styles.dialogContent}>
-          <Text style={styles.desc}>{t('setting_basic_voice_search_car_dialog_desc')}</Text>
+        {/* 【v83 二次修复】对齐坑册 v58 坑1 布局：说明文字固定 + ScrollView 滚动 + 按钮固定底部 */}
+        <Text style={styles.desc}>{t('setting_basic_voice_search_car_dialog_desc')}</Text>
+        <ScrollView
+          style={{ ...styles.dialogScroll, maxHeight: winH * 0.55 }}
+          contentContainerStyle={styles.dialogContent}
+          keyboardShouldPersistTaps="handled">
           {/* 【v83】主命令单条（appops 已删）；验证命令降为可选诊断 */}
           <View style={{ ...styles.cmdBox, backgroundColor: theme['c-primary-background'] }}>
             <View style={styles.cmdRow}>
@@ -243,23 +248,23 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
               <Text style={styles.diagHint} size={12} color={diagHintColor}>{diagHintText}</Text>
             )}
           </View>
-          {/* 【v83】一键授权结果提示（失败引导显示在此，不新开弹窗） */}
-          {grantMsg != '' && (
-            <Text style={styles.diagHint} size={12} color={theme['c-font-label']}>{grantMsg}</Text>
-          )}
-          <View style={styles.btns}>
-            {/* 【v83】一键授权为主按钮；手动命令路径保留兜底 */}
-            <Button
-              style={{ ...styles.btn, backgroundColor: theme['c-primary'], flex: 1 }}
-              disabled={granting}
-              onPress={handleGrantViaAdb}>
-              <Text color={grantFont}>{granting ? t('voice_grant_running') : t('voice_grant_btn')}</Text>
-            </Button>
-            <Button style={{ ...styles.btn, backgroundColor: theme['c-button-background'] }} onPress={handleRecheck}>
-              <Text color={theme['c-button-font']}>{t('setting_basic_voice_search_car_recheck')}</Text>
-            </Button>
-          </View>
         </ScrollView>
+        {/* 【v83 二次修复】一键授权结果/失败提示固定在按钮上方（坑册 v58 坑1：不随滚动区截断） */}
+        {grantMsg != '' && (
+          <Text style={styles.grantHint} size={12} color={theme['c-font-label']}>{grantMsg}</Text>
+        )}
+        <View style={styles.btns}>
+          {/* 【v83】一键授权为主按钮；手动命令路径保留兜底 */}
+          <Button
+            style={{ ...styles.btn, backgroundColor: theme['c-primary'], flex: 1 }}
+            disabled={granting}
+            onPress={handleGrantViaAdb}>
+            <Text color={grantFont}>{granting ? t('voice_grant_running') : t('voice_grant_btn')}</Text>
+          </Button>
+          <Button style={{ ...styles.btn, backgroundColor: theme['c-button-background'] }} onPress={handleRecheck}>
+            <Text color={theme['c-button-font']}>{t('setting_basic_voice_search_car_recheck')}</Text>
+          </Button>
+        </View>
       </Dialog>
     </>
   )
@@ -269,20 +274,28 @@ const styles = createStyle({
   content: {
     marginTop: 5,
   },
-  // 【v83 UI 修复】ScrollView 本体：flexGrow0 + flexShrink1（先例 UserApiEditModal List.scrollView），
-  // 内容不超高时随内容、超高时被弹窗 maxHeight 压缩，内部滚动
+  // 【v83 二次修复】ScrollView 本体：flexGrow1 + flexShrink1（坑册 v63 坑4：只有 flexGrow0 无高度约束
+  // 时内容会把它撑开、自己不滚）；maxHeight 固定像素在调用处内联（坑册 v45 坑3），内容超高才内部滚动
   dialogScroll: {
-    flexGrow: 0,
+    flexGrow: 1,
     flexShrink: 1,
   },
   dialogContent: {
     paddingHorizontal: 15,
-    paddingBottom: 15,
+    paddingBottom: 8,
   },
   desc: {
     fontSize: 13,
     lineHeight: 20,
     paddingTop: 10,
+    paddingHorizontal: 15,
+    paddingBottom: 4,
+  },
+  // 【v83 二次修复】一键授权结果提示行（固定在按钮上方，不随滚动区截断）
+  grantHint: {
+    paddingHorizontal: 15,
+    marginTop: 4,
+    lineHeight: 17,
   },
   cmdBox: {
     marginTop: 12,
@@ -327,8 +340,11 @@ const styles = createStyle({
     marginTop: 4,
     lineHeight: 17,
   },
+  // 【v83 二次修复】按钮行固定底部（坑册 v58 坑1），padding 自带不依赖滚动区
   btns: {
-    marginTop: 15,
+    paddingHorizontal: 15,
+    paddingTop: 10,
+    paddingBottom: 15,
     flexDirection: 'row',
     justifyContent: 'flex-end',
     alignItems: 'center',
