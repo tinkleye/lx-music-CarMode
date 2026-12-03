@@ -356,6 +356,8 @@ export const initVoiceIntent = () => {
   onVoiceIntent(params => {
     if (params.type == 'sr20055') handleSr20055(params.text)
     else if (params.type == 'sr20051') handleSr20051(params.text, params.intent)
+    // 【v83】端到端测试指令回执：收到即证明"授权→监听→转发"全链路通
+    else if (params.type == 'lxdiag') toast(global.i18n.t('voice_e2e_ok'))
   })
 
   const isVoiceEnabled = () =>

@@ -600,6 +600,41 @@ public class UtilsModule extends ReactContextBaseJavaModule {
   }
 
   /**
+   * 【v83】一键授权：内嵌 adb 客户端连接本机 adbd(127.0.0.1:5555) 自动执行
+   * pm grant READ_LOGS（生态标准做法，瑞虎/瑶光记录仪同款，仅此一条命令）。
+   * 返回 {ok, stage, detail}：
+   *   ok=true 全部成功；stage=connect 连不上（引导 adb tcpip 5555 一次）；
+   *   stage=auth 等待车机屏幕点「允许 USB 调试」；stage=cmd 命令执行失败。
+   */
+  @ReactMethod
+  public void grantReadLogsViaAdb(final Promise promise) {
+    new Thread(() -> {
+      AdbGrantHelper.Result r = new AdbGrantHelper().grantReadLogs(reactContext);
+      WritableMap map = Arguments.createMap();
+      map.putBoolean("ok", r.ok);
+      map.putString("stage", r.stage);
+      map.putString("detail", r.detail);
+      promise.resolve(map);
+    }).start();
+  }
+
+  /**
+   * 【v83】一键授权通道执行任意 shell 命令（复用已配对密钥）。
+   * 用于端到端测试：log -t LXVoiceTest '...' 写测试行，验证监听链路。
+   */
+  @ReactMethod
+  public void adbShell(final String cmd, final Promise promise) {
+    new Thread(() -> {
+      AdbGrantHelper.Result r = new AdbGrantHelper().runShell(reactContext, cmd);
+      WritableMap map = Arguments.createMap();
+      map.putBoolean("ok", r.ok);
+      map.putString("stage", r.stage);
+      map.putString("detail", r.detail);
+      promise.resolve(map);
+    }).start();
+  }
+
+  /**
    * 【v72】启/停星途语音搜歌前台服务。
    */
   @ReactMethod

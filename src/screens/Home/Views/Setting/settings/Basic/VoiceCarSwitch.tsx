@@ -6,7 +6,7 @@ import { memo, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { useSettingValue } from '@/store/setting/hook'
 import { useTheme } from '@/store/theme/hook'
-import { isVoiceLogReadable, setVoiceIntentService, getVoiceAuthDiag, type VoiceAuthDiag } from '@/utils/nativeModules/utils'
+import { isVoiceLogReadable, setVoiceIntentService, getVoiceAuthDiag, grantReadLogsViaAdb, adbShell, type VoiceAuthDiag } from '@/utils/nativeModules/utils'
 
 import CheckBoxItem from '../../components/CheckBoxItem'
 import Dialog, { type DialogType } from '@/components/common/Dialog'
@@ -14,12 +14,13 @@ import Button from '@/components/common/Button'
 import Text from '@/components/common/Text'
 
 /**
- * 【v79/v80】READ_LOGS 授权命令（adb 工具执行，弹窗内两条并列、任选其一）：
- * - pm grant：多数 ROM 可用（Tasker 等全平台验证），部分 ROM 封禁会报 SecurityException；
- * - appops set：READ_LOGS 是 appop 类权限，pm grant 被拒时用这条兜底。
+ * 【v83】READ_LOGS 授权（生态标准，瑞虎说明书 + 车机助手官方清单双源证实
+ * 仅 pm grant 一条，appops 为干扰项已删除）：
+ * - 主命令 pm grant：adb 工具执行，或直接点弹窗「一键授权」由 app 内嵌 adb 客户端自动执行；
+ * - 验证命令 dumpsys：可选诊断，granted=true 即授权已写入。
  */
 export const GRANT_CMD_PM = 'adb shell pm grant cn.toside.music.mobile android.permission.READ_LOGS'
-export const GRANT_CMD_APPOPS = 'adb shell appops set cn.toside.music.mobile READ_LOGS allow'
+export const VERIFY_CMD = 'adb shell dumpsys package cn.toside.music.mobile | grep READ_LOGS'
 
 /**
  * 【v73】星途语音开关（共享组件）：
@@ -42,6 +43,9 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
   const [checking, setChecking] = useState(false)
   // 【v82】三层授权自检结果（弹窗内展示，定位断点替代盲试命令）
   const [diag, setDiag] = useState<VoiceAuthDiag | null>(null)
+  // 【v83】一键授权状态：granting=执行中；grantMsg=执行结果提示（显示在弹窗内）
+  const [granting, setGranting] = useState(false)
+  const [grantMsg, setGrantMsg] = useState('')
 
   const loadDiag = async() => {
     try {
@@ -101,6 +105,46 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
     }
   }
 
+  /**
+   * 【v83】一键授权：app 内嵌 adb 客户端连本机 adbd(127.0.0.1:5555) 自动执行
+   * pm grant（瑞虎/瑶光记录仪同款做法），全程不依赖电脑与其他 app。
+   * 成功 → 复检生效 → 勾选开启 → 2 秒后同通道发端到端测试指令验证监听链路。
+   * 失败 → 按 stage 在弹窗内给对应引导（结果写进自检区旁的提示行，不新开弹窗）。
+   */
+  const handleGrantViaAdb = async() => {
+    if (granting) return
+    setGranting(true)
+    setGrantMsg(t('voice_grant_running'))
+    try {
+      const r = await grantReadLogsViaAdb()
+      if (!r.ok) {
+        setGrantMsg(t(r.stage == 'connect'
+          ? 'voice_grant_fail_conn'
+          : r.stage == 'auth'
+            ? 'voice_grant_fail_auth'
+            : 'voice_grant_fail_perm'))
+        setGranting(false)
+        return
+      }
+      // 命令执行成功 → 复检授权是否真正生效（logd 门禁以实读为准）
+      const diagNow = await getVoiceAuthDiag()
+      setDiag(diagNow)
+      if (diagNow.lines > 0) {
+        grantAndStart()
+        // 服务刚启动、reader 需 1~2s 就绪，延迟发测试指令（收到后 toast 确认）
+        setTimeout(() => {
+          void adbShell(`log -t LXVoiceTest 'lx-e2e-${Date.now()}'`)?.catch(() => {})
+        }, 2000)
+        setGrantMsg('')
+      } else {
+        setGrantMsg(t('voice_grant_fail_perm'))
+      }
+    } catch {
+      setGrantMsg(t('voice_grant_fail_perm'))
+    }
+    setGranting(false)
+  }
+
   // 【v82】三层自检状态文案
   const diagPermText = diag
     ? t(diag.perm === 1 ? 'voice_diag_perm_ok' : 'voice_diag_perm_no')
@@ -117,17 +161,17 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
         : t(diag.lines === 0 ? 'voice_diag_lines_zero' : 'voice_diag_lines_fail'))
     : t('voice_diag_loading')
 
-  // 【v82】按断点给提示：perm 未授→先执行命令；appops 非 allow→命令写入但授权层未生效；
-  // 其余（含 appops=allow 却没通过）→重新检测复验
+  // 【v83】按断点给提示：perm 未授→点一键授权或执行主命令；
+  // perm 已授但 lines=0→执行验证命令查 granted（appops 层生态不用管，不再作为提示重点）
   const diagHintText = !diag
     ? ''
     : diag.perm === 0
       ? t('voice_diag_hint_perm')
-      : diag.appops === 0
+      : diag.lines > 0
         ? t('voice_diag_hint_recheck')
-        : t('voice_diag_hint_appops')
-  // 提示行颜色：appops 未生效用警示色，其余常规
-  const diagHintColor = diag && diag.perm !== 0 && diag.appops !== 0
+        : t('voice_diag_hint_verify')
+  // 提示行颜色：授权可能未写入时用警示色
+  const diagHintColor = diag && diag.perm !== 0 && diag.lines <= 0
     ? theme['c-font-label']
     : theme['c-500']
 
@@ -143,7 +187,7 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
       <Dialog ref={dialogRef} title={t('setting_basic_voice_search_car_dialog_title')}>
         <View style={styles.dialogContent}>
           <Text style={styles.desc}>{t('setting_basic_voice_search_car_dialog_desc')}</Text>
-          {/* 【v80】两条命令并列（或）：pm grant 多数 ROM 可用，被拒换 appops */}
+          {/* 【v83】主命令单条（appops 已删）；验证命令降为可选诊断 */}
           <View style={{ ...styles.cmdBox, backgroundColor: theme['c-primary-background'] }}>
             <View style={styles.cmdRow}>
               <Text style={styles.cmd} selectable>{GRANT_CMD_PM}</Text>
@@ -151,10 +195,10 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
                 <Text size={12} color={theme['c-button-font']}>{t('setting_basic_voice_search_car_copy')}</Text>
               </Button>
             </View>
-            <Text style={styles.cmdOr} size={12} color={theme['c-font-label']}>{t('setting_basic_voice_search_car_or')}</Text>
+            <Text style={styles.verifyTitle} size={12} color={theme['c-font-label']}>{t('voice_verify_title')}</Text>
             <View style={styles.cmdRow}>
-              <Text style={styles.cmd} selectable>{GRANT_CMD_APPOPS}</Text>
-              <Button style={styles.cmdCopyBtn} onPress={() => { handleCopy(GRANT_CMD_APPOPS) }}>
+              <Text style={styles.cmd} selectable>{VERIFY_CMD}</Text>
+              <Button style={styles.cmdCopyBtn} onPress={() => { handleCopy(VERIFY_CMD) }}>
                 <Text size={12} color={theme['c-button-font']}>{t('setting_basic_voice_search_car_copy')}</Text>
               </Button>
             </View>
@@ -178,8 +222,18 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
               <Text style={styles.diagHint} size={12} color={diagHintColor}>{diagHintText}</Text>
             )}
           </View>
+          {/* 【v83】一键授权结果提示（失败引导显示在此，不新开弹窗） */}
+          {grantMsg != '' && (
+            <Text style={styles.diagHint} size={12} color={theme['c-font-label']}>{grantMsg}</Text>
+          )}
           <View style={styles.btns}>
-            {/* 【v80】复制按钮已移到每条命令行内，底部仅保留重新检测 */}
+            {/* 【v83】一键授权为主按钮；手动命令路径保留兜底 */}
+            <Button
+              style={{ ...styles.btn, backgroundColor: theme['c-primary'], flex: 1 }}
+              disabled={granting}
+              onPress={handleGrantViaAdb}>
+              <Text color={theme['c-button-font']}>{granting ? t('voice_grant_running') : t('voice_grant_btn')}</Text>
+            </Button>
             <Button style={{ ...styles.btn, backgroundColor: theme['c-button-background'] }} onPress={handleRecheck}>
               <Text color={theme['c-button-font']}>{t('setting_basic_voice_search_car_recheck')}</Text>
             </Button>
@@ -226,9 +280,9 @@ const styles = createStyle({
     borderRadius: 4,
     marginLeft: 8,
   },
-  // 两条命令之间的「或」分隔
-  cmdOr: {
-    textAlign: 'center',
+  // 【v83】验证命令小标题（替代原「或」分隔）
+  verifyTitle: {
+    marginTop: 4,
   },
   // 【v82】三层授权自检区
   diagBox: {

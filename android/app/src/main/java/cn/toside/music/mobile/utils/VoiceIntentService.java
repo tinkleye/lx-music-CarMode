@@ -93,8 +93,9 @@ public class VoiceIntentService extends Service {
         boolean gotLine = false;
         try {
           // -T 1 从最新一行开始，不回放历史日志（避免启动瞬间旧日志误触发）
+          // 【v83】加 LXVoiceTest tag：端到端测试指令（log -t LXVoiceTest）验证监听链路
           logcatProcess = Runtime.getRuntime().exec(
-            new String[]{"logcat", "-T", "1", "-v", "brief", "SrSolution:D", "*:S"});
+            new String[]{"logcat", "-T", "1", "-v", "brief", "SrSolution:D", "LXVoiceTest:D", "*:S"});
           BufferedReader reader = new BufferedReader(
             new InputStreamReader(logcatProcess.getInputStream()), 8192);
           String line;
@@ -139,6 +140,13 @@ public class VoiceIntentService extends Service {
       idx = line.indexOf(msg20051);
       if (idx >= 0) {
         handleSr20051(line.substring(idx + msg20051.length()).trim());
+        return;
+      }
+      // 【v83】端到端测试指令行：brief 格式 I/LXVoiceTest(pid): 内容，转发 JS 弹确认
+      idx = line.indexOf("LXVoiceTest");
+      if (idx >= 0 && line.indexOf(": ", idx) >= 0) {
+        String content = line.substring(line.indexOf(": ", idx) + 2).trim();
+        if (!content.isEmpty()) sendIntent("lxdiag", content, null);
       }
     } catch (Exception e) {
       // 单行解析失败直接忽略，不影响后续行
