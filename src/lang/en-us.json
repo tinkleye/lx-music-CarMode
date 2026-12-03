@@ -820,7 +820,7 @@
   "voice_diag_hint_perm": "Permission layer not effective: tap \"One-tap grant\" below (recommended, no computer needed), or copy the command and run it with an adb tool",
   "voice_diag_hint_verify": "Permission granted but no other-app logs readable: run the verify command to confirm granted=true, then tap \"Re-check\". If granted=true still fails, screenshot this section and share it to the group",
   "voice_diag_hint_recheck": "Self-check looks fine, tap \"Re-check\" to finish",
-  "voice_grant_btn": "One-tap grant (recommended)",
+  "voice_grant_btn": "One-tap grant",
   "voice_grant_running": "Granting, please wait…",
   "voice_grant_ok": "One-tap grant succeeded",
   "voice_grant_fail_conn": "Failed to connect the head unit's adb: run \"adb tcpip 5555\" once first (via the car assistant's custom command or a computer), then tap \"One-tap grant\" again",

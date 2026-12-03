@@ -1,5 +1,5 @@
 import { useImperativeHandle, forwardRef, useMemo, useRef } from 'react'
-import { View, TouchableHighlight } from 'react-native'
+import { StyleSheet, View, TouchableHighlight, TouchableWithoutFeedback } from 'react-native'
 
 import Modal, { type ModalType } from './Modal'
 import { Icon } from '@/components/common/Icon'
@@ -104,9 +104,24 @@ export default forwardRef<DialogType, DialogProps>(({
   }, [closeBtn, theme])
 
   return (
-    <Modal onHide={onHide} keyHide={keyHide} bgHide={bgHide} bgColor="rgba(50,50,50,.3)" ref={modalRef}>
+    // 【v84】Modal 的 bgHide 关掉（其 TouchableWithoutFeedback 包住全部 children，
+    // 弹窗内容不抢按下后，点弹窗内的空白会冒泡到它导致误关）；
+    // 点外关闭改由本组件自绘的背景层处理，弹窗主体盖在它上面天然挡住内部点击。
+    <Modal onHide={onHide} keyHide={keyHide} bgHide={false} bgColor="rgba(50,50,50,.3)" ref={modalRef}>
       <View style={{ ...styles.centeredView, paddingBottom: keyboardShown ? keyboardHeight : 0 }}>
-        <View style={{ ...styles.modalView, ...(fullHeight ? { maxHeight: '90%', maxWidth: '92%' } : null), ...(width ? { width, minWidth: 0 } : null), height, backgroundColor: theme['c-content-background'] }} onStartShouldSetResponder={() => true}>
+        {
+          bgHide
+            ? (
+                <TouchableWithoutFeedback onPress={() => { modalRef.current?.setVisible(false) }}>
+                  <View style={StyleSheet.absoluteFill} />
+                </TouchableWithoutFeedback>
+              )
+            : null
+        }
+        {/* 【v84】删除 onStartShouldSetResponder 抢占——它会吃掉触摸按下，
+            ScrollView 的拖动协商下放不到（授权弹窗"按住复制命令几个字才能滚"的根因）。
+            弹窗自身参与命中测试，点它上面的区域不会落到背景层。 */}
+        <View style={{ ...styles.modalView, ...(fullHeight ? { maxHeight: '90%', maxWidth: '92%' } : null), ...(width ? { width, minWidth: 0 } : null), height, backgroundColor: theme['c-content-background'] }}>
           <View style={{ ...styles.header, backgroundColor: theme['c-primary-light-100-alpha-100'] }}>
             <Text style={styles.title} size={13} color={theme['c-primary-light-1000']} numberOfLines={1}>{title}</Text>
             {closeBtnComponent}

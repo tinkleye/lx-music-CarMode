@@ -158,7 +158,7 @@ export const setVoiceIntentService = (enable: boolean) => {
 }
 
 export interface VoiceIntentParams {
-  type: 'sr20055' | 'sr20051' | 'lxdiag'
+  type: 'sr20055' | 'sr20051' | 'mvw' | 'lxdiag'
   text: string
   /** 20051 时的 intent JSON 字符串 */
   intent?: string

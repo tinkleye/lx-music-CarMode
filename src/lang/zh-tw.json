@@ -820,7 +820,7 @@
   "voice_diag_hint_perm": "權限層未生效：點下方「一鍵授權」（推薦，無需電腦），或複製命令用 adb 工具執行",
   "voice_diag_hint_verify": "權限層已寫入但未讀到日誌：可執行驗證命令確認 granted=true，完成後點「重新檢測」；若 granted=true 仍讀不到，請截圖本區域回報交流群",
   "voice_diag_hint_recheck": "自檢正常，請點「重新檢測」完成開啟",
-  "voice_grant_btn": "一鍵授權（推薦）",
+  "voice_grant_btn": "一鍵授權",
   "voice_grant_running": "授權中，請稍候…",
   "voice_grant_ok": "一鍵授權成功",
   "voice_grant_fail_conn": "連接車機 adb 失敗：請先執行一次 adb tcpip 5555（車機助手自訂命令或電腦均可），完成後點「一鍵授權」重試",

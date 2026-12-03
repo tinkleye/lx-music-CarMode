@@ -58,12 +58,14 @@ export default () => {
   const pages: CardItem[][] = []
   for (let i = 0; i < CARDS.length; i += pageSize) pages.push(CARDS.slice(i, i + pageSize))
 
-  // 卡片尺寸按内容区实测宽高强制计算：宽按列数、高按行数均分，正好铺满。
-  // 【v41】宽度减 2px：低密度车机屏上 Yoga 像素取整可能让 3 张卡累计溢出几 px
-  const cardW = Math.floor((size.w - PAD * 2 - GAP * (columns - 1)) / columns) - 2
+  // 【v84】卡片宽度改 flex:1 均分——宽度不再依赖显式像素计算，实测宽度偏差
+  // （实车照片：网格比容器宽 26~32px，左缘藏进导航栏底下）从结构上不可能再发生。
+  // estCardW 只用于图标/字号推导：横屏车机上 min(estCardW, cardH) 恒为高度方向，
+  // 结果与旧公式一致；竖屏下取宽度估算值，观感不变。
+  const estCardW = Math.floor((size.w - PAD * 2 - GAP * (columns - 1)) / columns)
   const cardH = Math.floor((size.h - PAD * 2 - GAP * (rows - 1)) / rows) - 4
-  const iconSize = Math.floor(Math.min(cardW, cardH) * 0.32)
-  const fontSize = Math.max(14, Math.min(22, Math.round(Math.min(cardW, cardH) * 0.13)))
+  const iconSize = Math.floor(Math.min(estCardW, cardH) * 0.32)
+  const fontSize = Math.max(14, Math.min(22, Math.round(Math.min(estCardW, cardH) * 0.13)))
 
   // 【v41】显式分行渲染：不再依赖 flexWrap 折行（wrap 在低密度屏上会因
   // 取整误差把最后一张卡挤到下一行），每行固定 columns 张，物理上不可能换行错乱
@@ -88,7 +90,6 @@ export default () => {
                     key={card.id}
                     style={{
                       ...styles.card,
-                      width: cardW,
                       height: cardH,
                       backgroundColor: theme['c-primary-background-active'],
                     }}
@@ -112,7 +113,7 @@ export default () => {
   }
 
   const renderBody = () => {
-    if (size.w <= 0 || size.h <= 0 || cardW <= 0 || cardH <= 0) return null
+    if (size.w <= 0 || size.h <= 0 || estCardW <= 0 || cardH <= 0) return null
     if (pages.length <= 1) return renderGrid(pages[0])
     return (
       <>
@@ -167,12 +168,17 @@ const styles = createStyle({
     gap: GAP,
   },
   gridRow: {
+    // 【v84】显式 100% 宽：flex:1 卡片行需要确定宽度才能均分（grid 的
+    // alignItems:center 会让行宽塌缩成内容宽）
+    width: '100%',
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
     gap: GAP,
   },
   card: {
+    // 【v84】flex:1 均分宽度（v41 的 -2px 取整兜底随显式宽度一起退役）
+    flex: 1,
     borderRadius: 14,
     justifyContent: 'center',
     alignItems: 'center',

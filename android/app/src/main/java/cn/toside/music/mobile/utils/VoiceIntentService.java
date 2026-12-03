@@ -94,8 +94,9 @@ public class VoiceIntentService extends Service {
         try {
           // -T 1 从最新一行开始，不回放历史日志（避免启动瞬间旧日志误触发）
           // 【v83】加 LXVoiceTest tag：端到端测试指令（log -t LXVoiceTest）验证监听链路
+          // 【v84】加 EMvwSessionLEFT tag：免唤醒关键词命中行（keywword: <词>）
           logcatProcess = Runtime.getRuntime().exec(
-            new String[]{"logcat", "-T", "1", "-v", "brief", "SrSolution:D", "LXVoiceTest:D", "*:S"});
+            new String[]{"logcat", "-T", "1", "-v", "brief", "SrSolution:D", "EMvwSessionLEFT:D", "LXVoiceTest:D", "*:S"});
           BufferedReader reader = new BufferedReader(
             new InputStreamReader(logcatProcess.getInputStream()), 8192);
           String line;
@@ -140,6 +141,18 @@ public class VoiceIntentService extends Service {
       idx = line.indexOf(msg20051);
       if (idx >= 0) {
         handleSr20051(line.substring(idx + msg20051.length()).trim());
+        return;
+      }
+      // 【v84】免唤醒关键词命中行：I/EMvwSessionLEFT(pid): keywword: <词>。
+      // 只转发词本身，白名单过滤在 JS 侧（唤醒词"你好星途"等会被丢弃）。
+      idx = line.indexOf("EMvwSessionLEFT");
+      if (idx >= 0) {
+        final String keywordPrefix = "keywword: ";
+        int kw = line.indexOf(keywordPrefix, idx);
+        if (kw >= 0) {
+          String word = line.substring(kw + keywordPrefix.length()).trim();
+          if (!word.isEmpty()) sendIntent("mvw", word, null);
+        }
         return;
       }
       // 【v83】端到端测试指令行：brief 格式 I/LXVoiceTest(pid): 内容，转发 JS 弹确认

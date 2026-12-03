@@ -262,6 +262,35 @@ const tryConsume = (key: string): boolean => {
   return true
 }
 
+/**
+ * 【v84】免唤醒控制：车机语音引擎的关键词命中行（EMvwSessionLEFT tag 的
+ * "keywword: <词>"，唤醒词表与免唤醒词表共用此输出，车机助手同款监听）。
+ * 白名单精确整词匹配——说"播放周杰伦的七里香"时输出的是整句而非关键词，
+ * 不会被误判。仅在语音控制开关开启时执行。
+ * "播放"只在有暂停中的歌时续播，不兜底漫游（免唤醒场景防误触发）。
+ */
+const MVW_ACTION_MAP: Record<string, ControlAction> = {
+  暂停: 'pause',
+  下一首: 'next',
+  下一曲: 'next',
+  下一个: 'next',
+  上一首: 'prev',
+  上一曲: 'prev',
+  上一个: 'prev',
+}
+
+const handleMvwKeyword = (word: string) => {
+  if (!settingState.setting['common.voiceControlCar']) return
+  let action: ControlAction | null = MVW_ACTION_MAP[word] ?? null
+  if (word == '播放') {
+    action = playerState.playMusicInfo.musicInfo && !playerState.isPlay ? 'resume' : null
+  }
+  if (!action) return
+  // 与 20055/20051 同 key（车机输出的关键词即用户原话），三通道防抖合并
+  if (!tryConsume(word)) return
+  executeControl(action)
+}
+
 const handleSr20055 = (sentence: string) => {
   // 【v73】控制类指令优先（不要求播放前缀），仅控制开关开启时比对
   if (settingState.setting['common.voiceControlCar']) {
@@ -299,10 +328,36 @@ const handleSr20051 = (text: string, intentJson?: string) => {
   } catch {
     return
   }
-  // 语义过滤：只要音乐播放/控制意图
   const operation = intent?.operation ?? intent?.demand_semantic?.operation
   const service = intent?.service ?? intent?.category ?? ''
-  if (!String(service).startsWith('music')) return
+  const serviceStr = String(service)
+
+  // 【v84】cmdControl：云端控制指令（"下一首/上一首/暂停/播放"）。
+  // 旧逻辑 service.startsWith('music') 把这一类整包丢弃——实车日志铁证：
+  // 26 条控制指令里 10 条 20055 没出终帧，即约 40% 的控制"没反应"的根因。
+  // 槽位结构（实车日志核对）：POS_RANK → semantic.slots.posRank.direct（++/--）；
+  // INSTRUCTION → semantic.slots.insType（PAUSE/PLAY）。
+  if (serviceStr == 'cmdControl') {
+    if (!settingState.setting['common.voiceControlCar']) return
+    const slots = intent?.semantic?.slots ?? {}
+    let action: ControlAction | null = null
+    if (operation == 'POS_RANK') {
+      const direct = String(slots?.posRank?.direct ?? '')
+      if (direct == '++') action = 'next'
+      else if (direct == '--') action = 'prev'
+    } else if (operation == 'INSTRUCTION') {
+      const insType = String(slots?.insType ?? '').toUpperCase()
+      if (insType == 'PAUSE') action = 'pause'
+      else if (insType == 'PLAY') action = 'resume'
+    }
+    if (!action) return
+    // text 为 normal_text（用户原话），与 20055 同句同 key，防抖天然合并
+    if (!tryConsume(text)) return
+    executeControl(action)
+    return
+  }
+
+  if (!serviceStr.startsWith('music')) return
 
   // 【v73】控制类 operation：仅在控制开关开启时执行
   const controlAction = operation == 'PLAY' ? null : OPERATION_CONTROL_MAP[String(operation).toUpperCase()]
@@ -356,6 +411,8 @@ export const initVoiceIntent = () => {
   onVoiceIntent(params => {
     if (params.type == 'sr20055') handleSr20055(params.text)
     else if (params.type == 'sr20051') handleSr20051(params.text, params.intent)
+    // 【v84】免唤醒关键词命中（EMvwSessionLEFT keywword 行）
+    else if (params.type == 'mvw') handleMvwKeyword(params.text)
     // 【v83】端到端测试指令回执：收到即证明"授权→监听→转发"全链路通
     else if (params.type == 'lxdiag') toast(global.i18n.t('voice_e2e_ok'))
   })

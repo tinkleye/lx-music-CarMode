@@ -20,6 +20,7 @@ import { useI18n } from '@/lang'
 import { useTheme } from '@/store/theme/hook'
 import { usePlayerMusicInfo } from '@/store/player/hook'
 import { createStyle } from '@/utils/tools'
+import { scaleSizeH } from '@/utils/pixelRatio'
 import { BorderWidths } from '@/theme'
 import CarPagedList from '@/components/common/CarPagedList'
 
@@ -47,7 +48,9 @@ interface GroupItem {
 }
 
 // 【v75】翻页模式统一行高（分组头与歌曲行同高，CarPagedList 按固定行高分页）
-const PAGE_ROW_HEIGHT = 48
+// 【v84】48 → scaleSizeH(54)：与歌单 MusicList（LIST_ITEM_HEIGHT 54）同档行高，
+// 实车反馈专辑/歌手/文件夹排版比歌单密一档
+const PAGE_ROW_HEIGHT = scaleSizeH(54)
 
 // 翻页模式下的拍平行：返回行 / 分组头 / 歌曲行
 type FlatRow =
@@ -197,7 +200,7 @@ export default ({ musics, groupBy, onPlaySongs, paged = false, numColumns = 1 }:
       >
         {
           isPlaying
-            ? <Icon name="play-outline" size={13} color={theme['c-primary']} />
+            ? <Icon name="play-outline" size={16} color={theme['c-primary']} />
             : <Text style={paged ? { ...styles.pageNum, color: theme['c-font-label'] } : { ...styles.songOrdinal, color: theme['c-font-label'] }}>{ordinal}</Text>
         }
         {
@@ -232,7 +235,7 @@ export default ({ musics, groupBy, onPlaySongs, paged = false, numColumns = 1 }:
           if (row.kind == 'back') {
             return (
               <TouchableOpacity
-                style={{ ...styles.pageRow, ...styles.pageGroupRow }}
+                style={styles.pageRow}
                 onPress={() => { setActiveGroupId(null) }}
                 activeOpacity={0.7}>
                 <Icon name="chevron-left" size={16} color={theme['c-primary']} />
@@ -244,7 +247,7 @@ export default ({ musics, groupBy, onPlaySongs, paged = false, numColumns = 1 }:
           if (row.kind == 'group') {
             return (
               <TouchableOpacity
-                style={{ ...styles.pageRow, ...styles.pageGroupRow }}
+                style={styles.pageRow}
                 onPress={() => { setActiveGroupId(row.groupId) }}
                 activeOpacity={0.7}>
                 <Icon name={groupIcon} size={16} color={theme['c-font-label']} />
@@ -339,24 +342,28 @@ const styles = createStyle({
     alignItems: 'center',
     paddingLeft: 36,
     paddingRight: 15,
-    paddingTop: 9,
-    paddingBottom: 9,
+    // 【v84】9 → 12：与歌单行距观感一致
+    paddingTop: 12,
+    paddingBottom: 12,
     gap: 10,
   },
   // 【v38】歌曲行序号（与播放三角占同宽，切换时行内容不跳动）
+  // 【v84】16/11 → 38/14：与歌单序号列同宽同字号
   songOrdinal: {
-    width: 16,
+    width: 38,
     textAlign: 'center',
-    fontSize: 11,
+    fontSize: 14,
   },
   songInfo: {
     flex: 1,
   },
   songName: {
-    fontSize: 13,
+    // 【v84】13 → 15：歌单歌名同字号（Text 默认）
+    fontSize: 15,
   },
   songSinger: {
-    fontSize: 11,
+    // 【v84】11 → 12：歌单歌手同字号
+    fontSize: 12,
     marginTop: 2,
   },
   empty: {
@@ -365,30 +372,31 @@ const styles = createStyle({
     fontSize: 13,
   },
   // 【v37】翻页模式的等高行（行高 PAGE_ROW_HEIGHT，由 CarPagedList 的格子撑满）
+  // 【v84】paddingHorizontal 12 → 15：与歌单行内边距一致
   pageRow: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 12,
-  },
-  pageGroupRow: {
-    paddingLeft: 10,
+    paddingHorizontal: 15,
   },
   pageSongRow: {
-    paddingLeft: 28,
+    paddingLeft: 15,
   },
   pageGroupName: {
-    fontSize: 14,
+    // 【v84】14 → 15
+    fontSize: 15,
     fontWeight: '600',
     flex: 1,
   },
   pageSongName: {
-    fontSize: 13,
+    // 【v84】13 → 15：歌单歌名同字号
+    fontSize: 15,
     flex: 1.2,
   },
   pageSongSinger: {
-    fontSize: 11,
+    // 【v84】11 → 12：歌单歌手同字号
+    fontSize: 12,
     flex: 1,
     textAlign: 'right',
   },
@@ -396,9 +404,10 @@ const styles = createStyle({
     fontSize: 12,
   },
   // 【v38】翻页模式歌曲行序号（与播放三角占同宽）
+  // 【v84】16/11 → 38/14：与歌单序号列同宽同字号
   pageNum: {
-    width: 16,
+    width: 38,
     textAlign: 'center',
-    fontSize: 11,
+    fontSize: 14,
   },
 })

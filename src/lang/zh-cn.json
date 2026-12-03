@@ -820,7 +820,7 @@
   "voice_diag_hint_perm": "权限层未生效：点下方「一键授权」（推荐，无需电脑），或复制命令用 adb 工具执行",
   "voice_diag_hint_verify": "权限层已写入但未读到日志：可执行验证命令确认 granted=true，完成后点「重新检测」；若 granted=true 仍读不到，请截图本区域反馈交流群",
   "voice_diag_hint_recheck": "自检正常，请点「重新检测」完成开启",
-  "voice_grant_btn": "一键授权（推荐）",
+  "voice_grant_btn": "一键授权",
   "voice_grant_running": "授权中，请稍候…",
   "voice_grant_ok": "一键授权成功",
   "voice_grant_fail_conn": "连接车机 adb 失败：请先执行一次 adb tcpip 5555（车机助手自定义命令或电脑均可），完成后点「一键授权」重试",
