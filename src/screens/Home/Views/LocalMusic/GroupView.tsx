@@ -16,6 +16,7 @@ import { ScrollView, TouchableOpacity, View } from 'react-native'
 // 注意：createStyle 等工具函数必须显式导入（v31 崩溃教训）
 import { Icon } from '@/components/common/Icon'
 import Text from '@/components/common/Text'
+import Badge from '@/components/common/Badge'
 import { useI18n } from '@/lang'
 import { useTheme } from '@/store/theme/hook'
 import { usePlayerMusicInfo } from '@/store/player/hook'
@@ -23,6 +24,8 @@ import { createStyle } from '@/utils/tools'
 import { scaleSizeH } from '@/utils/pixelRatio'
 import { BorderWidths } from '@/theme'
 import CarPagedList from '@/components/common/CarPagedList'
+// 【v85】分组展开歌曲行对齐歌曲页（MusicList ListItem）：音质徽章 + 歌手 + 时长
+import { getQualityBadge } from '@/core/music/localLibrary'
 
 export type GroupBy = 'album' | 'singer' | 'folder'
 
@@ -191,6 +194,10 @@ export default ({ musics, groupBy, onPlaySongs, paged = false, numColumns = 1 }:
 
   const songRow = (e: GroupEntry, ordinal: number) => {
     const isPlaying = playingInfo?.id == e.info.id
+    // 【v85】音质徽章：本地歌按扩展名（歌曲页 MusicList ListItem 同款逻辑）
+    const qualityBadge = e.info.source == 'local'
+      ? getQualityBadge((e.info as LX.Music.MusicInfoLocal).meta?.ext ?? '')
+      : null
     return (
       <TouchableOpacity
         key={e.info.id}
@@ -208,13 +215,22 @@ export default ({ musics, groupBy, onPlaySongs, paged = false, numColumns = 1 }:
             ? (
                 <>
                   <Text numberOfLines={1} style={{ ...styles.pageSongName, color: isPlaying ? theme['c-primary'] : theme['c-font'] }}>{e.info.name}</Text>
-                  <Text numberOfLines={1} style={{ ...styles.pageSongSinger, color: theme['c-font-label'] }}>{e.info.singer}</Text>
+                  {/* 【v85】第二列：音质徽章 + 歌手；行尾时长，对齐歌曲页信息量 */}
+                  <View style={styles.pageSub}>
+                    {qualityBadge ? <Badge>{qualityBadge}</Badge> : null}
+                    <Text numberOfLines={1} style={{ ...styles.pageSongSinger, color: theme['c-font-label'] }}>{e.info.singer}</Text>
+                  </View>
+                  <Text numberOfLines={1} style={{ ...styles.pageDuration, color: theme['c-font-label'] }}>{e.info.interval ?? ''}</Text>
                 </>
               )
             : (
                 <View style={styles.songInfo}>
                   <Text style={{ ...styles.songName, color: isPlaying ? theme['c-primary'] : theme['c-font'] }} numberOfLines={1}>{e.info.name}</Text>
-                  <Text style={{ ...styles.songSinger, color: theme['c-font-label'] }} numberOfLines={1}>{e.info.singer}</Text>
+                  <View style={styles.songSub}>
+                    {qualityBadge ? <Badge>{qualityBadge}</Badge> : null}
+                    <Text style={{ ...styles.songSinger, color: theme['c-font-label'] }} numberOfLines={1}>{e.info.singer}</Text>
+                    <Text style={{ ...styles.songInterval, color: theme['c-font-label'] }}>{e.info.interval ?? ''}</Text>
+                  </View>
                 </View>
               )
         }
@@ -364,7 +380,18 @@ const styles = createStyle({
   songSinger: {
     // 【v84】11 → 12：歌单歌手同字号
     fontSize: 12,
+    flexShrink: 1,
+  },
+  // 【v85】竖屏歌曲行副行：音质徽章 + 歌手 + 行尾时长（歌曲页同款结构）
+  songSub: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     marginTop: 2,
+  },
+  songInterval: {
+    marginLeft: 'auto',
+    fontSize: 12,
   },
   empty: {
     textAlign: 'center',
@@ -396,8 +423,21 @@ const styles = createStyle({
   },
   pageSongSinger: {
     // 【v84】11 → 12：歌单歌手同字号
+    // 【v85】改在 pageSub 内与徽章同行：去掉 flex:1/右对齐，改收缩截断
     fontSize: 12,
+    flexShrink: 1,
+  },
+  // 【v85】横屏歌曲行第二列容器：音质徽章 + 歌手
+  pageSub: {
     flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  // 【v85】横屏歌曲行时长（行尾，右对齐；约 5 字符宽防抖动）
+  pageDuration: {
+    fontSize: 12,
+    minWidth: 46,
     textAlign: 'right',
   },
   pageCount: {

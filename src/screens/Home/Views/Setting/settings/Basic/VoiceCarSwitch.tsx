@@ -3,7 +3,7 @@ import settingState from '@/store/setting/state'
 import { useI18n } from '@/lang'
 import { createStyle, clipboardWriteText, toast } from '@/utils/tools'
 import { memo, useRef, useState } from 'react'
-import { ScrollView, View, useWindowDimensions } from 'react-native'
+import { ScrollView, View } from 'react-native'
 import { useSettingValue } from '@/store/setting/hook'
 import { useTheme } from '@/store/theme/hook'
 import { isVoiceLogReadable, setVoiceIntentService, getVoiceAuthDiag, grantReadLogsViaAdb, adbShell, type VoiceAuthDiag } from '@/utils/nativeModules/utils'
@@ -193,8 +193,6 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
 
   // 【v83 UI 修复】一键授权按钮实底主色 → 文字色按亮度自适应黑/白
   const grantFont = getContrastFont(theme['c-primary'])
-  // 【v83 二次修复】ScrollView 必须受显式高度约束才会滚动（坑册 v45 坑3/v63 坑4）
-  const { height: winH } = useWindowDimensions()
 
   return (
     <>
@@ -205,14 +203,15 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
           helpDesc={t(descKey as Parameters<typeof t>[0])}
           onChange={handleChange} />
       </View>
-      {/* 【v83 UI 修复】fullHeight：内容加高后默认 maxHeight 78% 横屏必截断（先例 UserApiEditModal） */}
-      <Dialog ref={dialogRef} title={t('setting_basic_voice_search_car_dialog_title')} fullHeight>
+      {/* 【v85】对齐实车可滚的弹窗（UserApiEditModal）：bgHide={false} 去掉 v84 自绘背景层
+          （三个可滚弹窗均无此层）；fullHeight 保留（先例同款） */}
+      <Dialog ref={dialogRef} title={t('setting_basic_voice_search_car_dialog_title')} fullHeight bgHide={false}>
         {/* 【v83 二次修复】对齐坑册 v58 坑1 布局：说明文字固定 + ScrollView 滚动 + 按钮固定底部 */}
         <Text style={styles.desc}>{t('setting_basic_voice_search_car_dialog_desc')}</Text>
-        <ScrollView
-          style={{ ...styles.dialogScroll, maxHeight: winH * 0.55 }}
-          contentContainerStyle={styles.dialogContent}
-          keyboardShouldPersistTaps="handled">
+        {/* 【v85】ScrollView 对齐 UserApiEditModal List：flexGrow0+flexShrink1（无 maxHeight hack），
+            内容包 onStartShouldSetResponder View（本 app 弹窗滚动既定模式，保证拖动协商可靠接管） */}
+        <ScrollView style={styles.dialogScroll} contentContainerStyle={styles.dialogContent} keyboardShouldPersistTaps="handled">
+          <View onStartShouldSetResponder={() => true}>
           {/* 【v83】主命令单条（appops 已删）；验证命令降为可选诊断 */}
           <View style={{ ...styles.cmdBox, backgroundColor: theme['c-primary-background'] }}>
             <View style={styles.cmdRow}>
@@ -248,6 +247,7 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
               <Text style={styles.diagHint} size={12} color={diagHintColor}>{diagHintText}</Text>
             )}
           </View>
+          </View>
         </ScrollView>
         {/* 【v83 二次修复】一键授权结果/失败提示固定在按钮上方（坑册 v58 坑1：不随滚动区截断） */}
         {grantMsg != '' && (
@@ -274,10 +274,10 @@ const styles = createStyle({
   content: {
     marginTop: 5,
   },
-  // 【v83 二次修复】ScrollView 本体：flexGrow1 + flexShrink1（坑册 v63 坑4：只有 flexGrow0 无高度约束
-  // 时内容会把它撑开、自己不滚）；maxHeight 固定像素在调用处内联（坑册 v45 坑3），内容超高才内部滚动
+  // 【v85】ScrollView 本体对齐 UserApiEditModal List.scrollView：flexGrow:0 + flexShrink:1
+  //（实车可滚先例；v83 的 flexGrow:1+maxHeight hack 实车仍不滚，弃用）
   dialogScroll: {
-    flexGrow: 1,
+    flexGrow: 0,
     flexShrink: 1,
   },
   dialogContent: {

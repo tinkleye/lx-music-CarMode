@@ -94,7 +94,7 @@ export default memo(({ componentId }: { componentId: string }) => {
     // 左栏：默认显示封面(黑胶)/歌名/进度条/大播放按钮，点「播放列表」按钮时换成当前播放队列
     // 【v73】封面「扣减法」自适应：按车机高度精确算封面可用空间，
     // 控制区贴底（见 CarPlayer bottomBlock），中间自然留白。
-    // 列高构成：infoRow(=coverSize) + gap + progress(46) + gap + controls(bigPlay) + gap + subRow(28) + 底部预留
+    // 列高构成：infoRow(=coverSize) + gap + progress+timeRow(63) + gap + controls(bigPlay) + gap + subRow(28) + 底部预留
     const contentH = winHeight - statusBarHeight - HEADER_HEIGHT
     const GAP = 10
     // 【v82】真居中：不再预留顶隙（v80 的 TOP_GAP 机制在车机沉浸全屏下被状态栏高度摊薄，
@@ -102,10 +102,15 @@ export default memo(({ componentId }: { componentId: string }) => {
     // 底部离播放条多远，顶部就离屏幕顶多远，与状态栏高度无关
     const TOP_GAP = 0
     const PROGRESS_H = 46
+    // 【v85】时间行（02:27 / 04:11）此前漏算，实际列高超出预算 → infoArea 被压缩、
+    // 封面块顶部被 carLeft(overflow:hidden) 裁掉 = "贴顶"（居中机制无剩余空间从未生效）
+    const TIME_ROW_H = 17
     const SUBROW_H = 28
     const BOTTOM_PAD = 12
-    const bigPlayOf = (cover: number) => Math.max(Math.min(cover * 0.5, 140), 64)
-    const budget = contentH - (TOP_GAP + GAP * 3 + PROGRESS_H + SUBROW_H + BOTTOM_PAD)
+    // 【v85】结构性居中余量：无论测量/行高偏差多少，都保证 infoArea 有剩余空间可对称居中，
+    // 偏差只会吃掉余量、不会再吃掉居中（对齐坑册"flex 结构性免疫"思路）
+    const CENTER_SLACK = contentH * 0.1
+    const budget = contentH - (TOP_GAP + GAP * 3 + PROGRESS_H + TIME_ROW_H + SUBROW_H + BOTTOM_PAD) - CENTER_SLACK
     // 大播放键 = cover*0.5（在 64~140 clamp 内时，cover = budget/1.5）
     let coverSize = budget / 1.5
     if (coverSize * 0.5 < 64) coverSize = budget - 64

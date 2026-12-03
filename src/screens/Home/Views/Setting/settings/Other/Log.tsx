@@ -5,7 +5,7 @@ import { getLogs, clearLogs } from '@/utils/log'
 
 import SubTitle from '../../components/SubTitle'
 import Button from '../../components/Button'
-import { createStyle, toast } from '@/utils/tools'
+import { createStyle, toast, clipboardWriteText } from '@/utils/tools'
 import ConfirmAlert, { type ConfirmAlertType } from '@/components/common/ConfirmAlert'
 import CheckBoxItem from '../../components/CheckBoxItem'
 import { useI18n } from '@/lang'
@@ -41,6 +41,18 @@ export default memo(() => {
     })
   }
 
+  // 【v85】复制日志全文到剪贴板，方便贴出来远程分析（内容与"查看日志"展示一致）
+  const handleCopyLog = () => {
+    void getLogs().then(raw => {
+      if (!raw.trim()) {
+        toast(t('setting_other_log_tip_null'))
+        return
+      }
+      void clipboardWriteText(raw)
+      toast(t('copy_name_tip'))
+    })
+  }
+
   const handleSetEnableSyncErrorLog = (enable: boolean) => {
     setIsEnableSyncErrorLog(enable)
     global.lx.isEnableSyncLog = enable
@@ -68,6 +80,8 @@ export default memo(() => {
         </View>
         <View style={styles.btn}>
           <Button onPress={openLogModal}>{t('setting_other_log_btn_show')}</Button>
+          {/* 【v85】复制日志全文，方便贴给他人远程分析 */}
+          <Button style={styles.copyBtn} onPress={handleCopyLog}>{t('setting_other_log_btn_copy')}</Button>
         </View>
       </SubTitle>
       <ConfirmAlert
@@ -98,5 +112,9 @@ const styles = createStyle({
   },
   btn: {
     flexDirection: 'row',
+    gap: 10,
+  },
+  copyBtn: {
+    alignSelf: 'flex-start',
   },
 })

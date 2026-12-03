@@ -9,6 +9,22 @@ import Dialog, { type DialogType } from '@/components/common/Dialog'
 import Button from '@/components/common/Button'
 import { useHorizontalMode } from '@/utils/hooks'
 
+// 【v85】实底主色按钮的文字色按感知亮度取黑/白（坑册 v47/v52：c-primary 底配
+// c-button-font 同色系糊在一起；先例 FolderPickerModal/VoiceCarSwitch）
+const parseRgb = (c: string): [number, number, number] | null => {
+  const m = c.match(/rgba?\(([^)]+)\)/)
+  if (!m) return null
+  const parts = m[1].split(',').map(s => parseFloat(s.trim()))
+  if (Number.isNaN(parts[0])) return null
+  return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0]
+}
+const getContrastFont = (primary: string) => {
+  const rgb = parseRgb(primary)
+  if (!rgb) return '#ffffff'
+  const lum = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
+  return lum > 150 ? '#000000' : '#ffffff'
+}
+
 interface RuleInputType {
   setText: (text: string) => void
   getText: () => string
@@ -106,8 +122,10 @@ export default forwardRef<DislikeEditModalType, DislikeEditModalProps>(({ onSave
               <Button style={{ ...styles.btn, backgroundColor: theme['c-button-background'] }} onPress={handleCancel}>
                 <Text size={14} color={theme['c-button-font']}>{t('cancel')}</Text>
               </Button>
-              <Button style={{ ...styles.btn, backgroundColor: theme['c-button-background'] }} onPress={handleConfirm}>
-                <Text size={14} color={theme['c-button-font']}>{t('confirm')}</Text>
+              {/* 【v85】确认按钮改实底主色：输入框底色与 c-button-background 是同一 token，
+                  三个元素同色不好看；实底主色拉开层次（文字色按亮度自适应黑/白） */}
+              <Button style={{ ...styles.btn, backgroundColor: theme['c-primary'] }} onPress={handleConfirm}>
+                <Text size={14} color={getContrastFont(theme['c-primary'])}>{t('confirm')}</Text>
               </Button>
             </View>
           </Dialog>

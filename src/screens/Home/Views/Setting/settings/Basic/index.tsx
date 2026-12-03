@@ -50,13 +50,14 @@ export default memo(() => {
       <IsHomePageScroll />
       <IsAllowProgressBarSeek />
       <IsUseSystemFileSelector />
+      {/* 【v85】状态栏高度项是独立通用设置，移到车机模式上方，避免被误解为车机模式的子设置项 */}
+      <IsAlwaysKeepStatusbarHeight />
       {/* 【改造】「启动时进入全屏」已并入「车机模式」，不再单独提供开关 */}
       <IsCarMode enabled={carMode} onChange={handleCarModeChange} />
       {carMode ? <CarUIScale /> : null}
       {carMode ? <OpenDriveHome /> : null}
       {carMode ? <VoiceSearchCar /> : null}
       {carMode ? <VoiceControlCar /> : null}
-      <IsAlwaysKeepStatusbarHeight />
       <Theme />
       <DrawerLayoutPosition />
       <Language />
