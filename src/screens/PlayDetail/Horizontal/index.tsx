@@ -97,10 +97,10 @@ export default memo(({ componentId }: { componentId: string }) => {
     // 列高构成：infoRow(=coverSize) + gap + progress(46) + gap + controls(bigPlay) + gap + subRow(28) + 底部预留
     const contentH = winHeight - statusBarHeight - HEADER_HEIGHT
     const GAP = 10
-    // 【v80】顶部预留：v76 居中负边距下封面顶隙 = 剩余空间一半，车机沉浸全屏(状态栏≈0)
-    // 只剩约 5px 视觉贴顶；预算里显式预留顶隙后，顶隙 = (statusBar + TOP_GAP + 10)/2
-    // → 车机约 14px、手机横屏约 26px，恒定不贴顶；代价封面约缩 12px
-    const TOP_GAP = 18
+    // 【v82】真居中：不再预留顶隙（v80 的 TOP_GAP 机制在车机沉浸全屏下被状态栏高度摊薄，
+    // 实车实测仍贴顶）。TOP_GAP=0 后封面在可用空间内对称居中——
+    // 底部离播放条多远，顶部就离屏幕顶多远，与状态栏高度无关
+    const TOP_GAP = 0
     const PROGRESS_H = 46
     const SUBROW_H = 28
     const BOTTOM_PAD = 12

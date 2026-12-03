@@ -6,7 +6,6 @@ import Text from '@/components/common/Text'
 import Image from '@/components/common/Image'
 import CarProgress from './CarProgress'
 import { useProgress, usePlayerMusicInfo, useIsPlay } from '@/store/player/hook'
-import { useStatusbarHeight } from '@/store/common/hook'
 import { useTheme } from '@/store/theme/hook'
 import { pop } from '@/navigation'
 import commonState from '@/store/common/state'
@@ -37,7 +36,6 @@ const TimeText = ({ timeStr }: { timeStr: string }) => {
 
 export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowPlayList: () => void }) => {
   const theme = useTheme()
-  const statusBarHeight = useStatusbarHeight()
   const musicInfo = usePlayerMusicInfo()
   const { maxPlayTimeStr, nowPlayTimeStr } = useProgress()
   const isPlay = useIsPlay()
@@ -110,9 +108,10 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
     <View style={styles.container} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_player}>
       {/* 【v74】封面区垂直居中：infoArea 占满剩余空间并居中 infoRow，
           封面不再贴顶，也不受固定上边距限制；底部控制区保持贴底
-          【v76】负边距抵消外层 paddingTop(状态栏高) 与容器 gap(10)，
-          居中参照系改为[屏幕物理顶边 → 播放条上缘]的精确中点 */}
-      <View style={{ ...styles.infoArea, marginTop: -statusBarHeight, marginBottom: -10 }}>
+          【v82】删除 v76 负边距（它把封面硬拉向屏幕顶、留白全挤在封面与播放条
+          之间，实车实测仍贴顶）。现在 infoArea 在[infoArea 自身顶缘 → 播放条上缘]
+          区间内对称居中：顶部空隙 = 底部空隙，与状态栏高度无关 */}
+      <View style={styles.infoArea}>
         <View style={styles.infoRow}>
           <TouchableOpacity style={styles.backBtn} onPress={back} activeOpacity={0.5}>
             <Icon name="chevron-left" size={18} color={theme['c-550']} />

@@ -124,6 +124,19 @@ export const requestAllFilesAccess = async() => new Promise<boolean>((resolve) =
 // 【v72】星途语音搜歌：READ_LOGS 权限检测（logcat 试读）与服务启停
 export const isVoiceLogReadable = UtilsModule.isVoiceLogReadable as () => Promise<boolean>
 
+/**
+ * 【v82】语音授权三层自检（app 内完成，弹窗展示定位断点）：
+ * - perm:   pm grant 层 1=已授予 0=未授予
+ * - appops: AppOps 层 -1=op 不存在/查询失败 0=allow 1=ignore 2=errored 3=default
+ * - lines:  实读层 logcat 试读其他进程行数 -1=读取失败
+ */
+export interface VoiceAuthDiag {
+  perm: number
+  appops: number
+  lines: number
+}
+export const getVoiceAuthDiag = UtilsModule.getVoiceAuthDiag as () => Promise<VoiceAuthDiag>
+
 // 【v79】不再静默吞异常：调用方负责 catch 并提示（voice_service_start_failed）
 export const setVoiceIntentService = (enable: boolean) => {
   return UtilsModule.setVoiceIntentService(enable) as Promise<boolean>

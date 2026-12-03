@@ -6,7 +6,7 @@ import { memo, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { useSettingValue } from '@/store/setting/hook'
 import { useTheme } from '@/store/theme/hook'
-import { isVoiceLogReadable, setVoiceIntentService } from '@/utils/nativeModules/utils'
+import { isVoiceLogReadable, setVoiceIntentService, getVoiceAuthDiag, type VoiceAuthDiag } from '@/utils/nativeModules/utils'
 
 import CheckBoxItem from '../../components/CheckBoxItem'
 import Dialog, { type DialogType } from '@/components/common/Dialog'
@@ -40,6 +40,16 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
   const checked = useSettingValue(settingKey as 'common.voiceSearchCar')
   const dialogRef = useRef<DialogType>(null)
   const [checking, setChecking] = useState(false)
+  // 【v82】三层授权自检结果（弹窗内展示，定位断点替代盲试命令）
+  const [diag, setDiag] = useState<VoiceAuthDiag | null>(null)
+
+  const loadDiag = async() => {
+    try {
+      setDiag(await getVoiceAuthDiag())
+    } catch {
+      setDiag(null)
+    }
+  }
 
   const isServiceNeeded = () =>
     settingState.setting['common.voiceSearchCar'] || settingState.setting['common.voiceControlCar']
@@ -66,7 +76,8 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
       grantAndStart()
       return
     }
-    // 未授权：弹 ADB 引导；开关不持久化（保持关闭）
+    // 未授权：弹 ADB 引导 + 三层自检展示；开关不持久化（保持关闭）
+    void loadDiag()
     requestAnimationFrame(() => {
       dialogRef.current?.setVisible(true)
     })
@@ -80,6 +91,7 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
   const handleRecheck = async() => {
     if (checking) return
     setChecking(true)
+    void loadDiag()
     const ok = await isVoiceLogReadable()
     setChecking(false)
     if (ok) {
@@ -88,6 +100,36 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
       toast(t('setting_basic_voice_search_car_not_granted'))
     }
   }
+
+  // 【v82】三层自检状态文案
+  const diagPermText = diag
+    ? t(diag.perm === 1 ? 'voice_diag_perm_ok' : 'voice_diag_perm_no')
+    : t('voice_diag_loading')
+  const diagAppopsText = diag ? ({
+    0: t('voice_diag_appops_allow'),
+    1: t('voice_diag_appops_ignore'),
+    2: t('voice_diag_appops_errored'),
+    3: t('voice_diag_appops_default'),
+  } as Record<number, string>)[diag.appops] ?? t('voice_diag_appops_unknown') : t('voice_diag_loading')
+  const diagLinesText = diag
+    ? (diag.lines > 0
+        ? t('voice_diag_lines_val', { n: String(diag.lines) })
+        : t(diag.lines === 0 ? 'voice_diag_lines_zero' : 'voice_diag_lines_fail'))
+    : t('voice_diag_loading')
+
+  // 【v82】按断点给提示：perm 未授→先执行命令；appops 非 allow→命令写入但授权层未生效；
+  // 其余（含 appops=allow 却没通过）→重新检测复验
+  const diagHintText = !diag
+    ? ''
+    : diag.perm === 0
+      ? t('voice_diag_hint_perm')
+      : diag.appops === 0
+        ? t('voice_diag_hint_recheck')
+        : t('voice_diag_hint_appops')
+  // 提示行颜色：appops 未生效用警示色，其余常规
+  const diagHintColor = diag && diag.perm !== 0 && diag.appops !== 0
+    ? theme['c-font-label']
+    : theme['c-500']
 
   return (
     <>
@@ -116,6 +158,25 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
                 <Text size={12} color={theme['c-button-font']}>{t('setting_basic_voice_search_car_copy')}</Text>
               </Button>
             </View>
+          </View>
+          {/* 【v82】三层授权自检：app 内完成，定位断点替代盲试命令 */}
+          <View style={{ ...styles.diagBox, backgroundColor: theme['c-primary-background'] }}>
+            <Text size={12} color={theme['c-font-label']}>{t('voice_diag_title')}</Text>
+            <View style={styles.diagRow}>
+              <Text size={12} color={theme['c-font']}>{t('voice_diag_perm')}</Text>
+              <Text size={12} color={theme['c-font-label']}>{diagPermText}</Text>
+            </View>
+            <View style={styles.diagRow}>
+              <Text size={12} color={theme['c-font']}>{t('voice_diag_appops')}</Text>
+              <Text size={12} color={theme['c-font-label']}>{diagAppopsText}</Text>
+            </View>
+            <View style={styles.diagRow}>
+              <Text size={12} color={theme['c-font']}>{t('voice_diag_lines')}</Text>
+              <Text size={12} color={theme['c-font-label']}>{diagLinesText}</Text>
+            </View>
+            {diagHintText != '' && (
+              <Text style={styles.diagHint} size={12} color={diagHintColor}>{diagHintText}</Text>
+            )}
           </View>
           <View style={styles.btns}>
             {/* 【v80】复制按钮已移到每条命令行内，底部仅保留重新检测 */}
@@ -168,6 +229,22 @@ const styles = createStyle({
   // 两条命令之间的「或」分隔
   cmdOr: {
     textAlign: 'center',
+  },
+  // 【v82】三层授权自检区
+  diagBox: {
+    marginTop: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 12,
+    borderRadius: 4,
+    gap: 6,
+  },
+  diagRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  diagHint: {
+    marginTop: 4,
+    lineHeight: 17,
   },
   btns: {
     marginTop: 15,

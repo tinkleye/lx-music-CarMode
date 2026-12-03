@@ -476,48 +476,126 @@ public class UtilsModule extends ReactContextBaseJavaModule {
   }
 
   /**
-   * 【v72】检测 READ_LOGS 是否已授权（READ_LOGS 为 appop 类权限，需车机助手
-   * 等第三方工具 / adb 通过 appops set 授予）。
-   * 【v79】强校验：无授权时 logcat 仍可用，但只会回显各 buffer 头部行
-   * （"--------- beginning of ..."）与本 app 自身日志，旧检测（行数>=5）会把
-   * 头部行误判为已授权。改为 threadtime 格式解析 pid 列，只有出现
-   * 「其他进程」的真实日志行才判定为真授权。
+   * 【v82】READ_LOGS 的 AppOps 模式查询（app 内自检，不需要任何外部工具）。
+   * READ_LOGS 的 op 编号与 checkOpNoThrow 均为隐藏 API，用反射调用，双兜底：
+   * op 编号 = OP_READ_LOGS 常量 → strOpToOp("READ_LOGS")；均失败返回 -1（ROM 未注册该 op）。
+   * 返回：-1=op 不存在/查询失败；0=MODE_ALLOWED；1=MODE_IGNORED；2=MODE_ERRORED；3=MODE_DEFAULT
+   */
+  private int getReadLogsAppopsMode() {
+    try {
+      android.app.AppOpsManager appOps =
+        (android.app.AppOpsManager) reactContext.getSystemService(Context.APP_OPS_SERVICE);
+      if (appOps == null) return -1;
+      int op = -1;
+      try {
+        op = android.app.AppOpsManager.class.getField("OP_READ_LOGS").getInt(null);
+      } catch (Exception ignore) {}
+      if (op < 0) {
+        try {
+          Object r = android.app.AppOpsManager.class
+            .getMethod("strOpToOp", String.class).invoke(null, "READ_LOGS");
+          if (r instanceof Integer) op = (Integer) r;
+        } catch (Exception ignore) {}
+      }
+      if (op < 0) return -1;
+      // checkOpNoThrow 有 int/String 两个重载（均隐藏），依次尝试
+      java.lang.reflect.Method check;
+      try {
+        check = android.app.AppOpsManager.class.getMethod(
+          "checkOpNoThrow", int.class, int.class, String.class);
+        Object mode = check.invoke(appOps, op, android.os.Process.myUid(), reactContext.getPackageName());
+        return mode instanceof Integer ? (Integer) mode : -1;
+      } catch (NoSuchMethodException ignore) {
+        check = android.app.AppOpsManager.class.getMethod(
+          "checkOpNoThrow", String.class, int.class, String.class);
+        Object mode = check.invoke(appOps, "READ_LOGS", android.os.Process.myUid(), reactContext.getPackageName());
+        return mode instanceof Integer ? (Integer) mode : -1;
+      }
+    } catch (Exception e) {
+      Log.w("Utils", "getReadLogsAppopsMode failed", e);
+      return -1;
+    }
+  }
+
+  /**
+   * 【v82】logcat 试读：返回最近 200 行里「其他进程」的日志行数。
+   * 无授权时 logd 只回显本 app 自身日志 → 结果 0；返回 -1 = 读取本身失败。
+   */
+  private int countOtherProcessLogLines() {
+    BufferedReader reader = null;
+    Process p = null;
+    int count = 0;
+    try {
+      int myPid = android.os.Process.myPid();
+      p = Runtime.getRuntime().exec(
+        new String[]{"logcat", "-d", "-v", "threadtime", "-t", "200"});
+      reader = new BufferedReader(new InputStreamReader(p.getInputStream()));
+      String line;
+      while ((line = reader.readLine()) != null) {
+        if (line.startsWith("---------")) continue; // 各 buffer 头部行
+        String[] fields = line.trim().split("\\s+");
+        // threadtime 格式: date time pid tid level tag...
+        if (fields.length < 5) continue;
+        int pid;
+        try {
+          pid = Integer.parseInt(fields[2]);
+        } catch (NumberFormatException e) {
+          continue;
+        }
+        if (pid == myPid) continue; // 本 app 自身日志
+        count++;
+      }
+      p.waitFor();
+      return count;
+    } catch (Exception e) {
+      Log.w("Utils", "countOtherProcessLogLines failed", e);
+      return -1;
+    } finally {
+      try { if (reader != null) reader.close(); } catch (Exception ignore) {}
+      if (p != null) p.destroy();
+    }
+  }
+
+  /**
+   * 【v72】检测 READ_LOGS 是否已授权（READ_LOGS 为 appop 类权限，需 adb 等工具授权）。
+   * 【v79】强校验：threadtime 解析 pid 列，只有出现「其他进程」的真实日志行才算读过。
+   * 【v82】判定放宽：AppOps 查询返回 MODE_ALLOWED 也算通过（logd 的门禁就是它）——
+   * 部分车机 ROM 授权已生效但试读恰好未见其他进程行时不再误判。
    */
   @ReactMethod
   public void isVoiceLogReadable(final Promise promise) {
     new Thread(() -> {
-      boolean granted = false;
-      BufferedReader reader = null;
-      Process p = null;
-      try {
-        int myPid = android.os.Process.myPid();
-        p = Runtime.getRuntime().exec(
-          new String[]{"logcat", "-d", "-v", "threadtime", "-t", "200"});
-        reader = new BufferedReader(new InputStreamReader(p.getInputStream()));
-        String line;
-        while ((line = reader.readLine()) != null) {
-          if (line.startsWith("---------")) continue; // 各 buffer 头部行
-          String[] fields = line.trim().split("\\s+");
-          // threadtime 格式: date time pid tid level tag...
-          if (fields.length < 5) continue;
-          int pid;
-          try {
-            pid = Integer.parseInt(fields[2]);
-          } catch (NumberFormatException e) {
-            continue;
-          }
-          if (pid == myPid) continue; // 本 app 自身日志
-          granted = true; // 出现其他进程的真实日志行 = 真授权
-          break;
-        }
-        p.waitFor();
-      } catch (Exception e) {
-        Log.w("Utils", "isVoiceLogReadable failed", e);
-      } finally {
-        try { if (reader != null) reader.close(); } catch (Exception ignore) {}
-        if (p != null) p.destroy();
+      int appopsMode = getReadLogsAppopsMode();
+      if (appopsMode == android.app.AppOpsManager.MODE_ALLOWED) {
+        promise.resolve(true);
+        return;
       }
-      promise.resolve(granted);
+      promise.resolve(countOtherProcessLogLines() > 0);
+    }).start();
+  }
+
+  /**
+   * 【v82】语音授权三层自检（全部 app 内完成，弹窗展示定位断点，替代盲试 adb 命令）：
+   * - perm:   pm grant 层（PackageManager 授权状态）1=已授予 0=未授予
+   * - appops: AppOps 层模式（logd 真正的门禁）-1=op 不存在/查询失败 0=allow 1=ignore 2=errored 3=default
+   * - lines:  实读层（logcat 试读其他进程行数）-1=读取失败
+   */
+  @ReactMethod
+  public void getVoiceAuthDiag(final Promise promise) {
+    new Thread(() -> {
+      WritableMap map = Arguments.createMap();
+      int perm;
+      if (Build.VERSION.SDK_INT >= 23) {
+        perm = reactContext.checkSelfPermission("android.permission.READ_LOGS");
+      } else {
+        @SuppressLint("WrongConstant")
+        int p = reactContext.checkCallingOrSelfPermission("android.permission.READ_LOGS");
+        perm = p;
+      }
+      map.putInt("perm", perm == android.content.pm.PackageManager.PERMISSION_GRANTED ? 1 : 0);
+      map.putInt("appops", getReadLogsAppopsMode());
+      map.putInt("lines", countOtherProcessLogLines());
+      promise.resolve(map);
     }).start();
   }
 
