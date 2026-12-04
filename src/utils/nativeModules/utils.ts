@@ -137,21 +137,6 @@ export interface VoiceAuthDiag {
 }
 export const getVoiceAuthDiag = UtilsModule.getVoiceAuthDiag as () => Promise<VoiceAuthDiag>
 
-/**
- * 【v83】一键授权结果：
- * - ok: pm grant 是否执行成功（不含授权是否生效，生效与否调 getVoiceAuthDiag 复检）
- * - stage: connect=连不上 adbd(5555) / auth=等待车机屏幕确认 / cmd=命令失败 / ''=成功
- * - detail: adbd 回显或异常信息
- */
-export interface AdbGrantResult {
-  ok: boolean
-  stage: string
-  detail: string
-}
-export const grantReadLogsViaAdb = UtilsModule.grantReadLogsViaAdb as () => Promise<AdbGrantResult>
-/** 【v83】一键授权通道执行任意 shell 命令（端到端测试用） */
-export const adbShell = UtilsModule.adbShell as (cmd: string) => Promise<AdbGrantResult>
-
 // 【v79】不再静默吞异常：调用方负责 catch 并提示（voice_service_start_failed）
 export const setVoiceIntentService = (enable: boolean) => {
   return UtilsModule.setVoiceIntentService(enable) as Promise<boolean>

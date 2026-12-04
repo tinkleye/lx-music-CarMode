@@ -14,6 +14,9 @@ jobs:
     name: Build APK
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # 【v89】Release 步骤需要写权限创建/覆盖 car-latest tag 下的资产
+    permissions:
+      contents: write
 
     steps:
       - name: 1. 拉取仓库代码
@@ -81,16 +84,36 @@ jobs:
         shell: bash
         run: rm -f android/app/fs-key.keystore
 
-      - name: 6. 列出产物
+      - name: 6. 重命名为固定文件名（自动更新的 URL 才能恒定）
         shell: bash
         run: |
           cd android/app/build/outputs/apk/release
-          ls -lh *.apk
-          md5sum *.apk
+          for f in *.apk; do
+            case "$f" in
+              *-arm64-v8a.apk)    mv "$f" lx-music-car-arm64-v8a.apk ;;
+              *-armeabi-v7a.apk)  mv "$f" lx-music-car-armeabi-v7a.apk ;;
+              *-universal.apk)    mv "$f" lx-music-car-universal.apk ;;
+            esac
+          done
+          ls -lh lx-music-car-*.apk
+          md5sum lx-music-car-*.apk
 
       - name: 7. 上传 APK
         uses: actions/upload-artifact@v4
         with:
           name: lx-music-fullscreen-apk
-          path: android/app/build/outputs/apk/release/*.apk
+          path: android/app/build/outputs/apk/release/lx-music-car-*.apk
           retention-days: 30
+
+      # 【v89】自动更新通道：固定 tag car-latest，每次 push 覆盖同一组资产。
+      # App 端读 publish/car-version.json 判断 versionCode，下载 URL 恒定指向这里。
+      - name: 8. 发布到 car-latest（自动更新通道）
+        if: github.ref == 'refs/heads/master'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: car-latest
+          name: 车机改造版（自动更新通道）
+          body: 由 CI 自动覆盖，始终只保留最新构建的 APK。请勿手动下载原版覆盖安装。
+          files: android/app/build/outputs/apk/release/lx-music-car-*.apk
+          overwrite_files: true
+          prerelease: true

@@ -29,7 +29,9 @@ const handlePushedHomeScreen = async() => {
   if (settingState.setting['common.isAgreePact']) {
     if (isFirstPush) {
       isFirstPush = false
-      void checkUpdate()
+      // 【v89】更新检查延后 5 秒：车机网络差，别让首屏等 4s×3 镜像；
+      // 用户已经进主界面了再后台查，查到新版再弹窗。
+      setTimeout(() => { void checkUpdate() }, 5000)
       void initDeeplink()
     }
   } else {

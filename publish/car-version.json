@@ -1,0 +1,11 @@
+{
+  "version": "1.9.4.98",
+  "versionCode": 98,
+  "desc": "新增\n- 车机端自动检查本修改版更新，可直接在车上下载安装\n\n优化\n- 播放条时间完整显示，不再只露上半截\n- 播放键缩小，控制区更协调\n- 下拉返回时导航栏不再跟着下移，歌手名超长可滚动\n- 设置页授权引导精简为 adb 命令提示，不再有 6 秒连接等待\n- 下载设置未授权时只保留一句提示\n\n修复\n- 车机横屏下拉退出方向\n- 歌单详情页显示常驻导航栏\n- 自动更新源改指向本修改版，不会再误装上游原版",
+  "apkUrls": {
+    "arm64-v8a": "https://github.com/tinkleye/lx-music-mobile/releases/download/car-latest/lx-music-car-arm64-v8a.apk",
+    "armeabi-v7a": "https://github.com/tinkleye/lx-music-mobile/releases/download/car-latest/lx-music-car-armeabi-v7a.apk",
+    "universal": "https://github.com/tinkleye/lx-music-mobile/releases/download/car-latest/lx-music-car-universal.apk"
+  },
+  "history": []
+}

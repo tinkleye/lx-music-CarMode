@@ -50,8 +50,18 @@ export const BOTTOM_GAP = scaleSizeW(8)
 export const BOTTOM_PAD = scaleSizeH(8)
 // 进度条两端时间列宽（防进度变化时进度条左右跳动）
 export const TIME_COL_W = scaleSizeW(28)
+// 【v89】时间文字显式行高：progressRow 只有 8dp，Yoga 会把子 Text 量成 8dp，
+// 12 号字（实际约 21dp 高）超出部分被 Text 自己裁掉 = 只显示上半截。
+// 22dp 盒子上下各溢出约 7dp，落进 bodyGap / BOTTOM_GAP 的空白里，布局占位仍是 8dp。
+// 内联使用，不要写进 createStyle（会被二次放大到 ≈29dp，破坏 v88 对称）。
+export const TIME_LINE_H = scaleSizeH(22)
 
-export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowPlayList: () => void }) => {
+export default memo(({ coverSize, onShowPlayList, onPullMove, onPullEnd }: {
+  coverSize: number,
+  onShowPlayList: () => void,
+  onPullMove?: (dy: number) => void,
+  onPullEnd?: (dy: number, vy: number) => void,
+}) => {
   const theme = useTheme()
   // 【v88】状态栏高度参与间距计算（见 calcBodyGap），保证封面上下留白对称
   const statusBarHeight = useStatusbarHeight()
@@ -110,11 +120,21 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
   // 只挂信息区、不挂整栏——CarProgress 是 onStartShouldSetPanResponderCapture 全抢，
   // 外层挂会跟进度条拖动抢手势；CarPlayList 也有自己的左滑手势，挂 carLeft 会一起接管。
   // 兜底返回：点左侧导航任意项 / 系统返回键 / 沉浸歌词双击，均不受影响。
+  // 【v89】PanResponder 只 create 一次，下拉回调必须走 ref，否则闭包里永远是初次 props
+  const onPullMoveRef = useRef(onPullMove)
+  onPullMoveRef.current = onPullMove
+  const onPullEndRef = useRef(onPullEnd)
+  onPullEndRef.current = onPullEnd
   const pullBackResponder = useRef(PanResponder.create({
     onMoveShouldSetPanResponderCapture: (_, g) =>
       g.dy > 12 && g.dy > Math.abs(g.dx) * 1.6 && Math.abs(g.dx) < 60,
+    onPanResponderMove: (_, g) => { onPullMoveRef.current?.(g.dy) },
     onPanResponderRelease: (_, g) => {
-      if (g.dy > 70 || g.vy > 0.6) void pop(commonState.componentIds.playDetail!)
+      if (onPullEndRef.current) {
+        onPullEndRef.current(g.dy, g.vy)
+      } else if (g.dy > 70 || g.vy > 0.6) {
+        void pop(commonState.componentIds.playDetail!)
+      }
     },
   })).current
   const handlePlayPrev = () => {
@@ -130,8 +150,8 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
   // 【v87】黑胶露出的留白 0.18 → 0.05：黑胶层被封面完全遮住，这里原本只是 56dp 纯空白，
   // 加上 infoText.paddingLeft 后封面到歌名足有 100dp 空隙；收窄后省下的宽度全给歌名
   const peekWidth = coverSize * 0.05
-  // 【v73】大播放键上限 120→140，随封面扣减法放大
-  const bigPlaySize = Math.max(Math.min(coverSize * 0.5, 140), 64)
+  // 【v89】播放键明显档：0.5/64/140 → 0.42/56/120（封面预算的 /1.42 在 index.tsx 同步）
+  const bigPlaySize = Math.max(Math.min(coverSize * 0.42, 120), 56)
   const sideBtnSize = bigPlaySize * 0.55
 
   return (
@@ -196,13 +216,13 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
       <View style={[styles.bottomBlock, { gap: BOTTOM_GAP, paddingBottom: BOTTOM_PAD }]}>
         {/* 【v86】时间并入进度条同一行（左当前/右总长），不再单独占一行；进度条与播放键更贴近 */}
         <View style={[styles.progressRow, { gap: 6, height: CAR_PROGRESS_LAYOUT_H }]}>
-          <Text size={12} color={theme['c-500']} style={[styles.timeNow, { minWidth: TIME_COL_W }]}>{nowPlayTimeStr}</Text>
+          <Text size={12} color={theme['c-500']} style={[styles.timeNow, { minWidth: TIME_COL_W, height: TIME_LINE_H, lineHeight: TIME_LINE_H, textAlignVertical: 'center' }]}>{nowPlayTimeStr}</Text>
           {/* 【v87】左右各留 DOT_SIZE/2 内边距：进度 0%/100% 时圆点突出进度条容器，
               原本会压住两端时间文字（gap 仅 6dp，圆点溢出 10dp）。内联写，避免 createStyle 二次缩放 */}
           <View style={[styles.progressBar, { paddingHorizontal: DOT_SIZE / 2 }]}>
             <CarProgress />
           </View>
-          <Text size={12} color={theme['c-500']} style={[styles.timeMax, { minWidth: TIME_COL_W }]}>{maxPlayTimeStr}</Text>
+          <Text size={12} color={theme['c-500']} style={[styles.timeMax, { minWidth: TIME_COL_W, height: TIME_LINE_H, lineHeight: TIME_LINE_H, textAlignVertical: 'center' }]}>{maxPlayTimeStr}</Text>
         </View>
 
         <View style={styles.controlsRow}>

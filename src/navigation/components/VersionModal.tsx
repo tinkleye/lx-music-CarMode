@@ -28,6 +28,7 @@ const Content = memo(({ title, newVersionInfo }: {
   newVersionInfo: VersionInfo | null
 }) => {
   const t = useI18n()
+  const theme = useTheme()
 
   const history = useMemo(() => {
     if (!newVersionInfo?.history) return []
@@ -68,6 +69,9 @@ const Content = memo(({ title, newVersionInfo }: {
               )
             : null
         }
+        {/* 【v89 修正点3】未知来源安装：系统安装器被拦截时 app 收不到回调，
+            只能常驻提示告诉用户怎么办（车机设置里勾一次即可，之后不再拦） */}
+        <Text selectable color={theme['c-font-label']} style={styles.unknownSourceTip}>{t('version_tip_unknown_source')}</Text>
       </ScrollView>
     </View>
   )
@@ -223,6 +227,11 @@ const styles = createStyle({
   },
   history: {
     marginTop: 15,
+  },
+  unknownSourceTip: {
+    marginTop: 12,
+    fontSize: 12,
+    lineHeight: 18,
   },
   versionItem: {
     marginBottom: 10,

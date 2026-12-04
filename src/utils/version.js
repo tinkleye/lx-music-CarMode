@@ -1,5 +1,4 @@
 import { httpGet } from '@/utils/request'
-import { author, name } from '../../package.json'
 import { downloadFile, stopDownload, temporaryDirectoryPath } from '@/utils/fs'
 import { getSupportedAbis, installApk } from '@/utils/nativeModules/utils'
 import { APP_PROVIDER_NAME } from '@/config/constant'
@@ -12,27 +11,27 @@ const abis = [
   'universal',
 ]
 
+// 【v89】更新源定向到车机改造版自己的仓库（2026-12-04）：
+// 原 8 个源全部指向上游 lyswhut，上游一发新版就会提示群友下载官方原版（签名不同装不上）。
+// 三个镜像都指向同一个 car-version.json，任一可达即可；只保留 direct 类型（npm/gitee 上游源不再用）。
+// 【修正点2】单源风险：车机国内访问 raw.githubusercontent 常不通，保留 3 个镜像兜底。
+const CAR_REPO = 'tinkleye/lx-music-mobile'
 const address = [
-  [`https://raw.githubusercontent.com/${author.name}/${name}/master/publish/version.json`, 'direct'],
-  ['https://registry.npmjs.org/lx-music-mobile-version-info/latest', 'npm'],
-  [`https://cdn.jsdelivr.net/gh/${author.name}/${name}/publish/version.json`, 'direct'],
-  [`https://fastly.jsdelivr.net/gh/${author.name}/${name}/publish/version.json`, 'direct'],
-  [`https://gcore.jsdelivr.net/gh/${author.name}/${name}/publish/version.json`, 'direct'],
-  ['https://registry.npmmirror.com/lx-music-mobile-version-info/latest', 'npm'],
-  ['https://gitee.com/lyswhut/lx-music-mobile-versions/raw/master/version.json', 'direct'],
-  ['http://cdn.stsky.cn/lx-music/mobile/version.json', 'direct'],
+  [`https://raw.githubusercontent.com/${CAR_REPO}/master/publish/car-version.json`, 'direct'],
+  [`https://cdn.jsdelivr.net/gh/${CAR_REPO}@master/publish/car-version.json`, 'direct'],
+  [`https://gcore.jsdelivr.net/gh/${CAR_REPO}@master/publish/car-version.json`, 'direct'],
 ]
 
 
-const request = async(url, retryNum = 0) => {
+// 【v89】车机网络差：单源 4s 超时、不重试，靠上面的多镜像兜底；
+// 原来是 10s×3 次 = 单源 30s，三个镜像串行最坏 90s，首屏会被拖死。
+const request = async(url) => {
   return new Promise((resolve, reject) => {
     httpGet(url, {
-      timeout: 10000,
+      timeout: 4000,
     }, (err, resp, body) => {
       if (err || resp.statusCode != 200) {
-        ++retryNum >= 3
-          ? reject(err || new Error(resp.statusMessage || resp.statusCode))
-          : request(url, retryNum).then(resolve).catch(reject)
+        reject(err || new Error(resp.statusMessage || resp.statusCode))
       } else resolve(body)
     })
   })
@@ -41,6 +40,7 @@ const request = async(url, retryNum = 0) => {
 const getDirectInfo = async(url) => {
   return request(url).then(info => {
     if (info.version == null) throw new Error('failed')
+    // 【v89】把 versionCode 透传给 core/version 做数字比较（versionName 永远 1.9.4，字符串比不出 v89）
     return info
   })
 }
@@ -86,8 +86,11 @@ let apkSavePath
 
 export const downloadNewVersion = async(version, onDownload = noop) => {
   const abi = await getTargetAbi()
-  const url = `https://github.com/${author.name}/${name}/releases/download/v${version}/${name}-v${version}-${abi}.apk`
-  let savePath = temporaryDirectoryPath + '/lx-music-mobile.apk'
+  // 【v89 修正点1】固定 tag car-latest + 固定文件名 lx-music-car-${abi}.apk。
+  // 原先用 v${version} 拼路径，version 是 1.9.4.98 四段而 CI 产物名只带 versionName 1.9.4，
+  // 永远对不上；固定文件名后大版本号怎么变都不影响 URL（version 参数保留兼容调用方）。
+  const url = `https://github.com/${CAR_REPO}/releases/download/car-latest/lx-music-car-${abi}.apk`
+  let savePath = temporaryDirectoryPath + '/lx-music-car.apk'
 
   if (downloadJobId) stopDownload(downloadJobId)
 

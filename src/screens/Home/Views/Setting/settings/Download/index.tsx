@@ -13,7 +13,7 @@ import { createStyle, toast } from '@/utils/tools'
 import Text from '@/components/common/Text'
 import { useTheme } from '@/store/theme/hook'
 import { selectManagedFolder } from '@/utils/fs'
-import { isAllFilesAccessGranted, requestAllFilesAccess } from '@/utils/nativeModules/utils'
+import { isAllFilesAccessGranted } from '@/utils/nativeModules/utils'
 import {
   getDownloadDirCandidatesGrouped,
   getDownloadDir,
@@ -88,12 +88,6 @@ export default () => {
   useEffect(() => {
     void isAllFilesAccessGranted().then(setHasAllFiles)
   }, [])
-  const handleRequestAllFiles = async() => {
-    const granted = await requestAllFilesAccess()
-    setHasAllFiles(granted)
-    if (granted) toast(t('download_all_files_granted'))
-  }
-
   const qualityLabel = (q: LX.Quality | '') => (q === '' ? t('download_setting_quality_auto') : getQualityLabel(q))
   const nameLabel = (n: LX.AppSetting['download.fileName']) => {
     switch (n) {
@@ -136,13 +130,12 @@ export default () => {
               <Text size={13} color={theme['c-primary']}>{t('download_setting_dir_change')}</Text>
             </TouchableOpacity>
           </View>
+          {/* 【v89】车机把「所有文件访问」设置页做成空壳 stub，点「去授权」是白屏；
+              只留一句提示，不写 adb 命令（本机未实测，写了只会让人白折腾） */}
           {
             !hasAllFiles ? (
               <View style={styles.accessRow}>
                 <Text size={12} color={theme['c-font-label']} style={styles.accessText}>{t('download_all_files_need')}</Text>
-                <TouchableOpacity style={styles.accessBtn} onPress={() => { void handleRequestAllFiles() }}>
-                  <Text size={12} color={theme['c-primary']}>{t('download_all_files_grant')}</Text>
-                </TouchableOpacity>
               </View>
             ) : null
           }
@@ -325,9 +318,5 @@ const styles = createStyle({
   },
   accessText: {
     flex: 1,
-  },
-  accessBtn: {
-    paddingVertical: 4,
-    paddingLeft: 8,
   },
 })

@@ -205,13 +205,15 @@ export function pushPlayDetailScreen(componentId: string, skipAnimation = false)
             }),
             pop: isCarModeEnabled() && windowSizeTools.getSize().width > windowSizeTools.getSize().height
               ? {
-                  // 【v88】横屏车机播放页的返回是「下拉」手势，退场必须跟着手势向下；
-                  // 原来固定 translationX 向右滑出，和手势方向反着来（用户：逻辑不对）
+                  // 【v89】内容区已经由 CarPlayer 的 Animated 跟手下移到屏外，
+                  // 这里只负责把剩下的背景 + 导航栏淡出（导航栏在首页同位置有一份，
+                  // 淡出被下层顶替，看不出跳变）。v88 用整页 translationY，
+                  // 导航栏也跟着下滑，用户反馈不对。
                   content: {
-                    translationY: {
-                      from: 0,
-                      to: windowSizeTools.getSize().height,
-                      duration: 260,
+                    alpha: {
+                      from: 1,
+                      to: 0,
+                      duration: 120,
                     },
                   },
                 }

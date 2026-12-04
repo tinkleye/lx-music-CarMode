@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
-import { View, AppState, Pressable, StyleSheet } from 'react-native'
+import { View, Animated, AppState, Pressable, StyleSheet } from 'react-native'
 import { screenkeepAwake, screenUnkeepAwake } from '@/utils/nativeModules/utils'
 import StatusBar from '@/components/common/StatusBar'
 import MoreBtn from './MoreBtn'
@@ -39,6 +39,22 @@ export default memo(({ componentId }: { componentId: string }) => {
   // 【改造】沉浸式歌词：双击右侧歌词区进入，整屏只留当前这一句
   const [immersive, setImmersive] = useState(false)
   const lastLyricTapRef = useRef(0)
+  // 【v89】下拉返回只移动内容区（左栏 + 歌词），导航栏钉死不动。
+  // PanResponder 只创建一次，回调用 ref 存，避免拿到初始闭包。
+  const pullY = useRef(new Animated.Value(0)).current
+  const winHRef = useRef(winHeight)
+  winHRef.current = winHeight
+  const handlePullMove = useCallback((dy: number) => {
+    pullY.setValue(Math.max(0, dy))
+  }, [pullY])
+  const handlePullEnd = useCallback((dy: number, vy: number) => {
+    if (dy > 70 || vy > 0.6) {
+      Animated.timing(pullY, { toValue: winHRef.current, duration: 200, useNativeDriver: true })
+        .start(() => { void pop(componentId) })
+    } else {
+      Animated.spring(pullY, { toValue: 0, bounciness: 0, useNativeDriver: true }).start()
+    }
+  }, [pullY, componentId])
   const showPlayListPanel = useCallback(() => { setShowPlayList(true) }, [])
   const closePlayListPanel = useCallback(() => { setShowPlayList(false) }, [])
   const closeImmersive = useCallback(() => { setImmersive(false) }, [])
@@ -111,10 +127,12 @@ export default memo(({ componentId }: { componentId: string }) => {
     // 偏差只吃余量、不吃居中。【v86】10% → 5%（余量本身也从封面预算里扣，10% 太伤封面）
     const CENTER_SLACK = contentH * 0.05
     const budget = contentH - (BODY_GAP_DYN + PROGRESS_ROW_H + BOTTOM_GAP * 2 + SUB_ROW_H + BOTTOM_PAD) - CENTER_SLACK
-    // 大播放键 = cover*0.5（在 64~140 clamp 内时，cover = budget/1.5）
-    let coverSize = budget / 1.5
-    if (coverSize * 0.5 < 64) coverSize = budget - 64
-    else if (coverSize * 0.5 > 140) coverSize = budget - 140
+    // 【v89】播放键明显档：cover*0.42（在 56~120 clamp 内时，cover = budget/1.42）
+    // 三处（0.42/56/120、除式、两个 clamp 分支）必须与 CarPlayer.bigPlaySize 同步，
+    // 漏一处预算与渲染就错开，封面又被裁。
+    let coverSize = budget / 1.42
+    if (coverSize * 0.42 < 56) coverSize = budget - 56
+    else if (coverSize * 0.42 > 120) coverSize = budget - 120
     // 【v86】宽度钳制 0.18/340 → 0.24/400：窄屏不会再把封面硬压小
     coverSize = Math.min(coverSize, winWidth * 0.24, 400)
     // 极矮屏兜底：不低于 min(160, 内容高*25%)，保证不溢出也不至于看不见
@@ -124,12 +142,13 @@ export default memo(({ componentId }: { componentId: string }) => {
         <StatusBar />
         <View style={{ flex: 1, paddingTop: statusBarHeight, flexDirection: 'row' }}>
           <Aside onBeforeNavigate={handleAsideNavigate} />
-          <View style={styles.carBody}>
+          {/* 【v89】只有内容区跟手下移，Aside 留在动画层之外保持钉死 */}
+          <Animated.View style={[styles.carBody, { transform: [{ translateY: pullY }] }]}>
             <View style={styles.carLeft}>
               {
                 showPlayList
                   ? <CarPlayList onClose={closePlayListPanel} />
-                  : <CarPlayer coverSize={coverSize} onShowPlayList={showPlayListPanel} />
+                  : <CarPlayer coverSize={coverSize} onShowPlayList={showPlayListPanel} onPullMove={handlePullMove} onPullEnd={handlePullEnd} />
               }
             </View>
             <View style={styles.carLyric} onTouchEnd={handleLyricTouchEnd}>
@@ -141,7 +160,7 @@ export default memo(({ componentId }: { componentId: string }) => {
                   : null
               }
             </View>
-          </View>
+          </Animated.View>
           {
             // 【改造】沉浸式歌词：盖在整页最上层（连带左侧导航栏一起盖住），
             // 双击空白处返回，长按调出设置

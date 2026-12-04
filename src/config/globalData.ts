@@ -1,14 +1,20 @@
-import { version } from '../../package.json'
+import { version, versionCode } from '../../package.json'
 import { createAppEventHub } from '@/event/appEvent'
 import { createListEventHub } from '@/event/listEvent'
 import { createDislikeEventHub } from '@/event/dislikeEvent'
 import { createStateEventHub } from '@/event/stateEvent'
+// 【v89】同时注入 versionCode：versionName 永远 1.9.4，更新检查必须用数字比较
 if (process.versions == null) {
   // @ts-expect-error
   process.versions = {
     app: version,
+    appCode: versionCode,
   }
-} else process.versions.app = version
+} else {
+  process.versions.app = version
+  // @ts-expect-error
+  process.versions.appCode = versionCode
+}
 
 // global.i18n = null
 

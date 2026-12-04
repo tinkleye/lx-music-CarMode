@@ -19,6 +19,8 @@ export interface InitState {
     showModal: boolean
     isUnknown: boolean
     isLatest: boolean
+    /** 【v89】远程 JSON 的 versionCode，用数字比较版本（versionName 恒定 1.9.4） */
+    remoteCode: number | null
     reCheck: boolean
     status: LX.UpdateStatus
   }
@@ -35,6 +37,7 @@ const state: InitState = {
     reCheck: false,
     isUnknown: false,
     isLatest: false,
+    remoteCode: null,
     status: 'checking',
   },
   ignoreVersion: null,

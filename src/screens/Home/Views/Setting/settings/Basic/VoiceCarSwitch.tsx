@@ -6,7 +6,7 @@ import { memo, useRef, useState } from 'react'
 import { ScrollView, View } from 'react-native'
 import { useSettingValue } from '@/store/setting/hook'
 import { useTheme } from '@/store/theme/hook'
-import { isVoiceLogReadable, setVoiceIntentService, getVoiceAuthDiag, grantReadLogsViaAdb, adbShell, type VoiceAuthDiag } from '@/utils/nativeModules/utils'
+import { isVoiceLogReadable, setVoiceIntentService, getVoiceAuthDiag, type VoiceAuthDiag } from '@/utils/nativeModules/utils'
 
 import CheckBoxItem from '../../components/CheckBoxItem'
 import Dialog, { type DialogType } from '@/components/common/Dialog'
@@ -14,29 +14,13 @@ import Button from '@/components/common/Button'
 import Text from '@/components/common/Text'
 
 /**
- * 【v83】READ_LOGS 授权（生态标准，瑞虎说明书 + 车机助手官方清单双源证实
- * 仅 pm grant 一条，appops 为干扰项已删除）：
- * - 主命令 pm grant：adb 工具执行，或直接点弹窗「一键授权」由 app 内嵌 adb 客户端自动执行；
+ * 【v89】READ_LOGS 授权：车机 adbd 只跑 USB、不开放 5555 网络端口，
+ * app 内无法自行授权（实测 12 次 ECONNREFUSED），只能用 adb 工具执行一次。
+ * - 主命令 pm grant：adb 工具执行；
  * - 验证命令 dumpsys：可选诊断，granted=true 即授权已写入。
  */
 export const GRANT_CMD_PM = 'adb shell pm grant cn.toside.music.mobile android.permission.READ_LOGS'
 export const VERIFY_CMD = 'adb shell dumpsys package cn.toside.music.mobile | grep READ_LOGS'
-
-// 【v83 UI 修复】实心主色底按钮的文字色按感知亮度取黑/白
-// （坑册：c-primary 底配 c-button-font 同色系糊在一起；先例 FolderPickerModal 确认按钮）
-const parseRgb = (c: string): [number, number, number] | null => {
-  const m = c.match(/rgba?\(([^)]+)\)/)
-  if (!m) return null
-  const parts = m[1].split(',').map(s => parseFloat(s.trim()))
-  if (Number.isNaN(parts[0])) return null
-  return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0]
-}
-const getContrastFont = (primary: string) => {
-  const rgb = parseRgb(primary)
-  if (!rgb) return '#ffffff'
-  const lum = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
-  return lum > 150 ? '#000000' : '#ffffff'
-}
 
 /**
  * 【v73】星途语音开关（共享组件）：
@@ -59,9 +43,6 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
   const [checking, setChecking] = useState(false)
   // 【v82】三层授权自检结果（弹窗内展示，定位断点替代盲试命令）
   const [diag, setDiag] = useState<VoiceAuthDiag | null>(null)
-  // 【v83】一键授权状态：granting=执行中；grantMsg=执行结果提示（显示在弹窗内）
-  const [granting, setGranting] = useState(false)
-  const [grantMsg, setGrantMsg] = useState('')
 
   const loadDiag = async() => {
     try {
@@ -121,46 +102,6 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
     }
   }
 
-  /**
-   * 【v83】一键授权：app 内嵌 adb 客户端连本机 adbd(127.0.0.1:5555) 自动执行
-   * pm grant（瑞虎/瑶光记录仪同款做法），全程不依赖电脑与其他 app。
-   * 成功 → 复检生效 → 勾选开启 → 2 秒后同通道发端到端测试指令验证监听链路。
-   * 失败 → 按 stage 在弹窗内给对应引导（结果写进自检区旁的提示行，不新开弹窗）。
-   */
-  const handleGrantViaAdb = async() => {
-    if (granting) return
-    setGranting(true)
-    setGrantMsg(t('voice_grant_running'))
-    try {
-      const r = await grantReadLogsViaAdb()
-      if (!r.ok) {
-        setGrantMsg(t(r.stage == 'connect'
-          ? 'voice_grant_fail_conn'
-          : r.stage == 'auth'
-            ? 'voice_grant_fail_auth'
-            : 'voice_grant_fail_perm'))
-        setGranting(false)
-        return
-      }
-      // 命令执行成功 → 复检授权是否真正生效（logd 门禁以实读为准）
-      const diagNow = await getVoiceAuthDiag()
-      setDiag(diagNow)
-      if (diagNow.lines > 0) {
-        grantAndStart()
-        // 服务刚启动、reader 需 1~2s 就绪，延迟发测试指令（收到后 toast 确认）
-        setTimeout(() => {
-          void adbShell(`log -t LXVoiceTest 'lx-e2e-${Date.now()}'`)?.catch(() => {})
-        }, 2000)
-        setGrantMsg('')
-      } else {
-        setGrantMsg(t('voice_grant_fail_perm'))
-      }
-    } catch {
-      setGrantMsg(t('voice_grant_fail_perm'))
-    }
-    setGranting(false)
-  }
-
   // 【v82】三层自检状态文案
   const diagPermText = diag
     ? t(diag.perm === 1 ? 'voice_diag_perm_ok' : 'voice_diag_perm_no')
@@ -177,7 +118,7 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
         : t(diag.lines === 0 ? 'voice_diag_lines_zero' : 'voice_diag_lines_fail'))
     : t('voice_diag_loading')
 
-  // 【v83】按断点给提示：perm 未授→点一键授权或执行主命令；
+  // 【v89】按断点给提示：perm 未授→用 adb 工具执行主命令后重检；
   // perm 已授但 lines=0→执行验证命令查 granted（appops 层生态不用管，不再作为提示重点）
   const diagHintText = !diag
     ? ''
@@ -190,9 +131,6 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
   const diagHintColor = diag && diag.perm !== 0 && diag.lines <= 0
     ? theme['c-font-label']
     : theme['c-500']
-
-  // 【v83 UI 修复】一键授权按钮实底主色 → 文字色按亮度自适应黑/白
-  const grantFont = getContrastFont(theme['c-primary'])
 
   return (
     <>
@@ -249,18 +187,7 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
           </View>
           </View>
         </ScrollView>
-        {/* 【v83 二次修复】一键授权结果/失败提示固定在按钮上方（坑册 v58 坑1：不随滚动区截断） */}
-        {grantMsg != '' && (
-          <Text style={styles.grantHint} size={12} color={theme['c-font-label']}>{grantMsg}</Text>
-        )}
         <View style={styles.btns}>
-          {/* 【v83】一键授权为主按钮；手动命令路径保留兜底 */}
-          <Button
-            style={{ ...styles.btn, backgroundColor: theme['c-primary'] }}
-            disabled={granting}
-            onPress={handleGrantViaAdb}>
-            <Text color={grantFont}>{granting ? t('voice_grant_running') : t('voice_grant_btn')}</Text>
-          </Button>
           <Button style={{ ...styles.btn, backgroundColor: theme['c-button-background'] }} onPress={handleRecheck}>
             <Text color={theme['c-button-font']}>{t('setting_basic_voice_search_car_recheck')}</Text>
           </Button>
@@ -290,12 +217,6 @@ const styles = createStyle({
     paddingTop: 10,
     paddingHorizontal: 15,
     paddingBottom: 4,
-  },
-  // 【v83 二次修复】一键授权结果提示行（固定在按钮上方，不随滚动区截断）
-  grantHint: {
-    paddingHorizontal: 15,
-    marginTop: 4,
-    lineHeight: 17,
   },
   cmdBox: {
     marginTop: 12,

@@ -2,10 +2,9 @@ import { compareVer } from '@/utils'
 import { downloadNewVersion, getVersionInfo } from '@/utils/version'
 import versionActions from '@/store/version/action'
 import versionState, { type InitState } from '@/store/version/state'
-import { getIgnoreVersion, getIgnoreVersionFailTipTime, saveIgnoreVersion, saveIgnoreVersionFailTipTime } from '@/utils/data'
+import { getIgnoreVersion, saveIgnoreVersion } from '@/utils/data'
 import { showVersionModal } from '@/navigation'
 import { Navigation } from 'react-native-navigation'
-import { toast } from '@/utils/tools'
 
 export const showModal = () => {
   if (versionState.showModal) return
@@ -23,18 +22,22 @@ export const checkUpdate = async() => {
   versionActions.setVersionInfo({ status: 'checking' })
   let versionInfo: InitState['versionInfo'] = { ...versionState.versionInfo }
   try {
-    const { version, desc, history } = await getVersionInfo()
+    const { version, versionCode: remoteCode, desc, history } = await getVersionInfo()
     versionInfo.newVersion = {
       version,
       desc,
       history,
     }
+    // 【v89】versionName 永远是 1.9.4，字符串比不出 v88/v89；
+    // JSON 里的 versionCode（98）才是真正的版本号，用数字比较。
+    versionInfo.remoteCode = typeof remoteCode == 'number' ? remoteCode : null
   } catch (err) {
     versionInfo.newVersion = {
       version: '0.0.0',
       desc: '',
       history: [],
     }
+    versionInfo.remoteCode = null
   }
   // const versionInfo = {
   //   version: '1.9.0',
@@ -47,7 +50,11 @@ export const checkUpdate = async() => {
   } else {
     versionInfo.status = 'idle'
     versionInfo.isUnknown = false
-    if (compareVer(versionInfo.version, versionInfo.newVersion.version) != -1) {
+    // 【v89】优先数字比较 versionCode；远程 JSON 没带 versionCode 时回退字符串比较（兼容旧格式）
+    const localCode = Number(process.versions.appCode)
+    if (versionInfo.remoteCode != null && !Number.isNaN(localCode)) {
+      versionInfo.isLatest = localCode >= versionInfo.remoteCode
+    } else if (compareVer(versionInfo.version, versionInfo.newVersion.version) != -1) {
       versionInfo.isLatest = true
     }
   }
@@ -55,14 +62,10 @@ export const checkUpdate = async() => {
   versionActions.setVersionInfo(versionInfo)
 
   if (!versionInfo.isLatest) {
-    if (versionInfo.isUnknown) {
-      const time = await getIgnoreVersionFailTipTime()
-      if (Date.now() - time < 7 * 86400000) return
-      saveIgnoreVersionFailTipTime(Date.now())
-      toast(global.i18n.t('version_tip_unknown'))
-    } else if (versionInfo.newVersion.version != await getIgnoreVersion()) {
-      showModal()
-    }
+    // 【v89】检测失败静默：车机网络差，每 7 天弹一次「无法检查更新」纯噪音；
+    // 更新是锦上添花，群友照样能在群文件拿到包。
+    if (versionInfo.isUnknown) return
+    if (versionInfo.newVersion.version != await getIgnoreVersion()) showModal()
   }
   // console.log(compareVer(process.versions.app, versionInfo.version))
   // console.log(process.versions.app, versionInfo.version)
