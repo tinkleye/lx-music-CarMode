@@ -203,15 +203,27 @@ export function pushPlayDetailScreen(componentId: string, skipAnimation = false)
               //   },
               // },
             }),
-            pop: {
-              content: {
-                translationX: {
-                  from: 0,
-                  to: windowSizeTools.getSize().width,
-                  duration: 300,
+            pop: isCarModeEnabled() && windowSizeTools.getSize().width > windowSizeTools.getSize().height
+              ? {
+                  // 【v88】横屏车机播放页的返回是「下拉」手势，退场必须跟着手势向下；
+                  // 原来固定 translationX 向右滑出，和手势方向反着来（用户：逻辑不对）
+                  content: {
+                    translationY: {
+                      from: 0,
+                      to: windowSizeTools.getSize().height,
+                      duration: 260,
+                    },
+                  },
+                }
+              : {
+                  content: {
+                    translationX: {
+                      from: 0,
+                      to: windowSizeTools.getSize().width,
+                      duration: 300,
+                    },
+                  },
                 },
-              },
-            },
           },
         },
       },

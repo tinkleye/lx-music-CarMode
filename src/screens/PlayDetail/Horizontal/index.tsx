@@ -14,8 +14,8 @@ import Pic from './Pic'
 // import ControlBtn from './ControlBtn'
 import Lyric from './Lyric'
 import Player from './Player'
-import CarPlayer, { SUB_ROW_H, BODY_GAP, BOTTOM_GAP, BOTTOM_PAD } from './CarPlayer'
-import { CAR_PROGRESS_HEIGHT } from './CarProgress'
+import CarPlayer, { SUB_ROW_H, calcBodyGap, BOTTOM_GAP, BOTTOM_PAD } from './CarPlayer'
+import { CAR_PROGRESS_LAYOUT_H } from './CarProgress'
 import CarPlayList from './CarPlayList'
 import CarImmersiveLyric from './CarImmersiveLyric'
 import Aside from '@/screens/Home/Horizontal/Aside'
@@ -101,11 +101,16 @@ export default memo(({ componentId }: { componentId: string }) => {
     const contentH = winHeight - statusBarHeight
     // 以下尺寸全部来自 CarPlayer 导出的 dp 常量（已换算），与真实渲染严格一致：
     // infoArea ↔ bottomBlock 间距、底部区块内部两处间距、进度条行高、功能行行高、底部留白
-    const PROGRESS_ROW_H = CAR_PROGRESS_HEIGHT
+    // 【v88】进度条行布局占位 = 可视条高 8dp：触摸热区 30dp 用负边距上下溢出，不占布局，
+    // 原来按 42dp 预留，白占 34dp 且造成「封面到顶端的距离 ≠ 封面到进度条的距离」
+    const PROGRESS_ROW_H = CAR_PROGRESS_LAYOUT_H
+    // 【v88】infoArea ↔ bottomBlock 间距必须和 CarPlayer 用同一公式（随状态栏高度变化），
+    // 否则预算与实际渲染错开，封面又会被 overflow:hidden 裁掉
+    const BODY_GAP_DYN = calcBodyGap(statusBarHeight)
     // 【v85】结构性居中余量：保证 infoArea 有剩余空间可对称居中，
     // 偏差只吃余量、不吃居中。【v86】10% → 5%（余量本身也从封面预算里扣，10% 太伤封面）
     const CENTER_SLACK = contentH * 0.05
-    const budget = contentH - (BODY_GAP + PROGRESS_ROW_H + BOTTOM_GAP * 2 + SUB_ROW_H + BOTTOM_PAD) - CENTER_SLACK
+    const budget = contentH - (BODY_GAP_DYN + PROGRESS_ROW_H + BOTTOM_GAP * 2 + SUB_ROW_H + BOTTOM_PAD) - CENTER_SLACK
     // 大播放键 = cover*0.5（在 64~140 clamp 内时，cover = budget/1.5）
     let coverSize = budget / 1.5
     if (coverSize * 0.5 < 64) coverSize = budget - 64

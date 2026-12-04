@@ -9,13 +9,15 @@ import { useListInfo } from './state'
 
 export interface MusicListProps {
   componentId: string
+  /** 【v88】车机横屏挂了左侧导航栏时透传，避免 Header 重复留状态栏高度 */
+  noSafeTop?: boolean
 }
 
 export interface MusicListType {
   loadList: (source: LX.OnlineSource, listId: string) => void
 }
 
-export default forwardRef<MusicListType, MusicListProps>(({ componentId }, ref) => {
+export default forwardRef<MusicListType, MusicListProps>(({ componentId, noSafeTop }, ref) => {
   const listRef = useRef<OnlineListType>(null)
   const headerRef = useRef<HeaderType>(null)
   const isUnmountedRef = useRef(false)
@@ -119,7 +121,7 @@ export default forwardRef<MusicListType, MusicListProps>(({ componentId }, ref) 
   }
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const header = useMemo(() => <Header ref={headerRef} componentId={componentId} />, [])
+  const header = useMemo(() => <Header ref={headerRef} componentId={componentId} noSafeTop={noSafeTop} />, [])
 
   return <OnlineList
     ref={listRef}

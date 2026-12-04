@@ -4,7 +4,7 @@ import { Animated, Easing, PanResponder, TouchableOpacity, View } from 'react-na
 import { Icon } from '@/components/common/Icon'
 import Text from '@/components/common/Text'
 import Image from '@/components/common/Image'
-import CarProgress, { DOT_SIZE } from './CarProgress'
+import CarProgress, { DOT_SIZE, CAR_PROGRESS_LAYOUT_H } from './CarProgress'
 import { useProgress, usePlayerMusicInfo, useIsPlay } from '@/store/player/hook'
 import { useTheme } from '@/store/theme/hook'
 import { pop } from '@/navigation'
@@ -14,6 +14,7 @@ import { createStyle } from '@/utils/tools'
 import { scaleSizeW, scaleSizeH } from '@/utils/pixelRatio'
 import { playPrev, playNext, togglePlay } from '@/core/player/player'
 import { getPlayBarCoverRect } from '@/utils/coverTransition'
+import { useStatusbarHeight } from '@/store/common/hook'
 
 import Btn from './components/Btn'
 import CommentBtn from './components/CommentBtn'
@@ -38,9 +39,13 @@ import MarqueeText from './components/MarqueeText'
 // 白占高度；收紧到约 44dp（仍满足触控），省下的给封面
 export const SUB_ROW_H = scaleSizeW(30)
 // 封面区 ↔ 底部区块间距（原设计值 10）
-export const BODY_GAP = scaleSizeW(8)
+// 【v88】不再是死值：顶部视觉留白 = 状态栏高 + L，底部 = L + BODY_GAP，
+// 两者相等才能让封面「上到屏顶」和「下到进度条」的距离一致。
+// 车机全屏下状态栏高约 10dp，比原来的 11.4dp 略小或相当，取 max 保证不小于原观感。
+export const calcBodyGap = (statusBarHeight: number) => Math.max(statusBarHeight, scaleSizeW(8))
 // 底部区块内部两处间距（原设计值 10）
-export const BOTTOM_GAP = scaleSizeW(6)
+// 【v88】6 → 8：进度条触摸区上下各溢出 11dp，向下那部分要落在这条间距里，不能盖住播放键
+export const BOTTOM_GAP = scaleSizeW(8)
 // 底部留白（原设计值 12）
 export const BOTTOM_PAD = scaleSizeH(8)
 // 进度条两端时间列宽（防进度变化时进度条左右跳动）
@@ -48,6 +53,9 @@ export const TIME_COL_W = scaleSizeW(28)
 
 export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowPlayList: () => void }) => {
   const theme = useTheme()
+  // 【v88】状态栏高度参与间距计算（见 calcBodyGap），保证封面上下留白对称
+  const statusBarHeight = useStatusbarHeight()
+  const bodyGap = calcBodyGap(statusBarHeight)
   const musicInfo = usePlayerMusicInfo()
   const { maxPlayTimeStr, nowPlayTimeStr } = useProgress()
   const isPlay = useIsPlay()
@@ -127,7 +135,7 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
   const sideBtnSize = bigPlaySize * 0.55
 
   return (
-    <View style={[styles.container, { gap: BODY_GAP }]} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_player}>
+    <View style={[styles.container, { gap: bodyGap }]} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_player}>
       {/* 【v74】封面区垂直居中：infoArea 占满剩余空间并居中 infoRow，
           封面不再贴顶，也不受固定上边距限制；底部控制区保持贴底
           【v82】删除 v76 负边距（它把封面硬拉向屏幕顶、留白全挤在封面与播放条
@@ -187,7 +195,7 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
           marginTop auto 推到底缘，底部留 12px；封面与控制区之间自然留白 */}
       <View style={[styles.bottomBlock, { gap: BOTTOM_GAP, paddingBottom: BOTTOM_PAD }]}>
         {/* 【v86】时间并入进度条同一行（左当前/右总长），不再单独占一行；进度条与播放键更贴近 */}
-        <View style={[styles.progressRow, { gap: 6 }]}>
+        <View style={[styles.progressRow, { gap: 6, height: CAR_PROGRESS_LAYOUT_H }]}>
           <Text size={12} color={theme['c-500']} style={[styles.timeNow, { minWidth: TIME_COL_W }]}>{nowPlayTimeStr}</Text>
           {/* 【v87】左右各留 DOT_SIZE/2 内边距：进度 0%/100% 时圆点突出进度条容器，
               原本会压住两端时间文字（gap 仅 6dp，圆点溢出 10dp）。内联写，避免 createStyle 二次缩放 */}
@@ -296,6 +304,9 @@ const styles = createStyle({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 4,
+    // 【v88】高度由内联给（= 进度条可视高 8dp），预算才对得上；
+    // 时间文字比这行高，靠 visible 溢出到上下间距的空白里，不裁切
+    overflow: 'visible',
   },
   progressBar: {
     flex: 1,

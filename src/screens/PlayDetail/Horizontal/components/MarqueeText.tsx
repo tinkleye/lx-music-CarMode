@@ -6,13 +6,21 @@ import Text from '@/components/common/Text'
 /**
  * 【v87】无底色、无边框的跑马灯文本（车机播放页歌手行专用）。
  *
- * 与 RoamBadge 那套的区别（重要，别照抄）：
- * - RoamBadge 的 badge 是「自适应宽」，容器宽 ≈ 文字宽，distance 恒 ≤ 0，
- *   它内部的跑马灯实际从不触发（只是超长文案兜底）。
- * - 这里容器由外部撑满可用宽度（宽度 < 文字宽），distance 才会 > 0，真正滚动。
- * - 内层用 flexDirection:'row' + Text flexShrink:0，Text 才会按内容宽渲染、
- *   onTextLayout 才能量到完整文字宽（否则会被容器压成省略号，量到的是截断宽）。
+ * 【v88】修正「写了但不滚」的根因：
+ * v87 用 `flexDirection:'row'` + `flexShrink:0` 想让 Text 按内容宽渲染，但 Yoga 的
+ * 测量阶段就把**父容器的可用宽度**当成 Text 的约束传下去，`numberOfLines={1}`
+ * 直接在约束处截断——`onTextLayout` 量到的是「截断后的行宽」，恒等于容器宽，
+ * `distance = textWidth - containerWidth` 恒 ≤ 0，于是判定「不用滚」，永远不启动。
+ *
+ * 现在的做法：
+ * - 文字层 `position:'absolute'` 脱离 Flex 测量，并给 Text **显式固定宽**
+ *   （MARQUEE_TEXT_W，不可用测量结果回填，否则死锁），Text 按内容实际宽度渲染，
+ *   `onTextLayout` 才能量到完整文字宽。
+ * - 另放一份透明占位文本在正常文档流里撑住行高（absolute 层不占高度）。
+ * - 容器宽度仍由外部撑满（宽度 < 文字宽），distance 才会 > 0。
  */
+const MARQUEE_TEXT_W = 2000
+
 export default memo(({ text, size = 13, color, style }: {
   text: string
   size?: number
@@ -58,12 +66,20 @@ export default memo(({ text, size = 13, color, style }: {
       style={[{ overflow: 'hidden' }, style]}
       onLayout={e => { setContainerWidth(e.nativeEvent.layout.width) }}
     >
-      <Animated.View style={{ flexDirection: 'row', transform: [{ translateX }] }}>
+      {/* 占位：绝对定位的文字层不占高度，靠这一层把行高撑出来（不可见、不参与交互） */}
+      <Text size={size} numberOfLines={1} style={{ opacity: 0 }}>{text}</Text>
+      <Animated.View style={{
+        position: 'absolute',
+        left: 0,
+        top: 0,
+        flexDirection: 'row',
+        transform: [{ translateX }],
+      }}>
         <Text
           size={size}
           color={color}
           numberOfLines={1}
-          style={{ flexShrink: 0 }}
+          style={{ width: MARQUEE_TEXT_W }}
           onTextLayout={e => { setTextWidth(e.nativeEvent.lines[0]?.width ?? 0) }}
         >{text}</Text>
       </Animated.View>
