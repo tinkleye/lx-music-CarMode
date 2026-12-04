@@ -127,12 +127,12 @@ export default memo(({ componentId }: { componentId: string }) => {
     // 偏差只吃余量、不吃居中。【v86】10% → 5%（余量本身也从封面预算里扣，10% 太伤封面）
     const CENTER_SLACK = contentH * 0.05
     const budget = contentH - (BODY_GAP_DYN + PROGRESS_ROW_H + BOTTOM_GAP * 2 + SUB_ROW_H + BOTTOM_PAD) - CENTER_SLACK
-    // 【v89】播放键明显档：cover*0.42（在 56~120 clamp 内时，cover = budget/1.42）
-    // 三处（0.42/56/120、除式、两个 clamp 分支）必须与 CarPlayer.bigPlaySize 同步，
+    // 【v90】播放键小一档：cover*0.38（在 50~108 clamp 内时，cover = budget/1.38）
+    // 三处（0.38/50/108、除式、两个 clamp 分支）必须与 CarPlayer.bigPlaySize 同步，
     // 漏一处预算与渲染就错开，封面又被裁。
-    let coverSize = budget / 1.42
-    if (coverSize * 0.42 < 56) coverSize = budget - 56
-    else if (coverSize * 0.42 > 120) coverSize = budget - 120
+    let coverSize = budget / 1.38
+    if (coverSize * 0.38 < 50) coverSize = budget - 50
+    else if (coverSize * 0.38 > 108) coverSize = budget - 108
     // 【v86】宽度钳制 0.18/340 → 0.24/400：窄屏不会再把封面硬压小
     coverSize = Math.min(coverSize, winWidth * 0.24, 400)
     // 极矮屏兜底：不低于 min(160, 内容高*25%)，保证不溢出也不至于看不见

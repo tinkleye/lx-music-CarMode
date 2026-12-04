@@ -150,8 +150,8 @@ export default memo(({ coverSize, onShowPlayList, onPullMove, onPullEnd }: {
   // 【v87】黑胶露出的留白 0.18 → 0.05：黑胶层被封面完全遮住，这里原本只是 56dp 纯空白，
   // 加上 infoText.paddingLeft 后封面到歌名足有 100dp 空隙；收窄后省下的宽度全给歌名
   const peekWidth = coverSize * 0.05
-  // 【v89】播放键明显档：0.5/64/140 → 0.42/56/120（封面预算的 /1.42 在 index.tsx 同步）
-  const bigPlaySize = Math.max(Math.min(coverSize * 0.42, 120), 56)
+  // 【v90】播放键小一档：v89 的 0.42/56/120 → 0.38/50/108（封面预算的 /1.38 在 index.tsx 同步）
+  const bigPlaySize = Math.max(Math.min(coverSize * 0.38, 108), 50)
   const sideBtnSize = bigPlaySize * 0.55
 
   return (
