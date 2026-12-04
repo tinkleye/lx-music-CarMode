@@ -502,7 +502,6 @@
   "player__url_fallback_quality": "Playback failed. Trying {quality}",
   "player__url_fallback_done": "Switched to {quality}",
   "roam_title": "Music Roam",
-  "roam_mode_tip": "Pick songs randomly based on your taste: higher preference share sounds familiar, lower share helps you discover new music.",
   "roam_mode_conservative": "Conservative (80% preferred)",
   "roam_mode_balanced": "Balanced (70% preferred)",
   "roam_mode_explorative": "Explore (50% preferred)",

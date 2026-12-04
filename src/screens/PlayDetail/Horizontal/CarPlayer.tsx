@@ -204,7 +204,8 @@ export default memo(({ coverSize, onShowPlayList, onPullMove, onPullEnd }: {
             {/* 【优化】歌名过长时不再被截断成一行：允许折成两行，超出两行才省略；
                 行高稍微收紧一点，两行时看起来更整齐。
                 原右侧的收藏星形按钮无响应已移除，歌名可用宽度因此变宽 */}
-            <Text numberOfLines={2} size={19} style={styles.songName} ellipsizeMode="tail">{musicInfo.name}</Text>
+            {/* 【v91】歌名最多三行（原两行放不下长歌名），仅车机横屏左栏；竖屏播放页保持原版一行 */}
+            <Text numberOfLines={3} size={19} style={styles.songName} ellipsizeMode="tail">{musicInfo.name}</Text>
             {/* 【v87】歌手恒定一行，超长跑马灯（无底色无边框）；容器撑满文字区剩余宽度 */}
             <MarqueeText text={musicInfo.singer} size={13} color={theme['c-font-label']} style={styles.singerRow} />
           </View>

@@ -1,7 +1,7 @@
 {
-  "version": "1.9.4.99",
-  "versionCode": 99,
-  "desc": "优化\n- 播放键再缩小一档，控制区更协调\n- 手机横屏下歌曲漫游弹窗收紧间距，按钮不再被屏幕裁掉\n\n修复\n- 车机端样式不受漫游弹窗调整影响，保持原版观感",
+  "version": "1.9.4.100",
+  "versionCode": 100,
+  "desc": "优化\n- 播放页歌名最多显示三行，长歌名不再被截断\n- 歌曲漫游弹窗去掉两行说明文字，横竖屏都更紧凑\n- 新安装默认：显示返回桌面按钮、启动后打开驾驶舱、显示蓝牙歌词、显示热门/历史搜索、点击列表即播放；不再显示退出应用按钮",
   "apkUrls": {
     "arm64-v8a": "https://github.com/tinkleye/lx-music-CarMode/releases/download/car-latest/lx-music-car-arm64-v8a.apk",
     "armeabi-v7a": "https://github.com/tinkleye/lx-music-CarMode/releases/download/car-latest/lx-music-car-armeabi-v7a.apk",

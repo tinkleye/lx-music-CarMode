@@ -13,13 +13,15 @@ const defaultSetting: LX.AppSetting = {
   'common.drawerLayoutPosition': 'left',
   'common.homePageScroll': true,
   'common.allowProgressBarSeek': true,
-  'common.showBackBtn': false,
-  'common.showExitBtn': true,
+  // 【v91】新装默认：显示返回桌面按钮，不显示退出应用按钮
+  'common.showBackBtn': true,
+  'common.showExitBtn': false,
   'common.useSystemFileSelector': true,
   'common.alwaysKeepStatusbarHeight': false,
   // 【改造】启动时自动检查自定义源更新
   'common.autoUpdateUserApi': true,
-  'common.openDriveHome': false,
+  // 【v91】新装默认启动后打开驾驶舱
+  'common.openDriveHome': true,
   // 【v72】星途语音搜歌：监听车机语音识别日志，说"播放xxx"直接搜歌播放（默认关）
   'common.voiceSearchCar': false,
   'common.voiceControlCar': false,
@@ -43,7 +45,8 @@ const defaultSetting: LX.AppSetting = {
   'player.isShowLyricRoma': false,
   'player.isShowNotificationImage': true,
   'player.isS2t': false,
-  'player.isShowBluetoothLyric': false,
+  // 【v91】新装默认显示蓝牙歌词
+  'player.isShowBluetoothLyric': true,
   'player.isShowBluetoothFullLyric': false,
 
   // 'playDetail.isZoomActiveLrc': false,
@@ -69,10 +72,12 @@ const defaultSetting: LX.AppSetting = {
   'desktopLyric.style.lyricPlayedColor': 'rgba(7, 197, 86, 1)',
   'desktopLyric.style.lyricShadowColor': 'rgba(0, 0, 0, 0.6)',
 
-  'search.isShowHotSearch': false,
-  'search.isShowHistorySearch': false,
+  // 【v91】新装默认显示热门/历史搜索
+  'search.isShowHotSearch': true,
+  'search.isShowHistorySearch': true,
 
-  'list.isClickPlayList': false,
+  // 【v91】新装默认点击列表即播放
+  'list.isClickPlayList': true,
   'list.isShowSource': true,
   'list.isShowAlbumName': false,
   'list.isShowInterval': true,
