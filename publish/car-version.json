@@ -1,11 +1,6 @@
 {
-  "version": "1.9.4.100",
-  "versionCode": 100,
-  "desc": "优化\n- 播放页歌名最多显示三行，长歌名不再被截断\n- 歌曲漫游弹窗去掉两行说明文字，横竖屏都更紧凑\n- 新安装默认：显示返回桌面按钮、启动后打开驾驶舱、显示蓝牙歌词、显示热门/历史搜索、点击列表即播放；不再显示退出应用按钮",
-  "apkUrls": {
-    "arm64-v8a": "https://github.com/tinkleye/lx-music-CarMode/releases/download/car-latest/lx-music-car-arm64-v8a.apk",
-    "armeabi-v7a": "https://github.com/tinkleye/lx-music-CarMode/releases/download/car-latest/lx-music-car-armeabi-v7a.apk",
-    "universal": "https://github.com/tinkleye/lx-music-CarMode/releases/download/car-latest/lx-music-car-universal.apk"
-  },
+  "version": "1.9.4.101",
+  "versionCode": 101,
+  "desc": "修复\n- 在线更新提示新版本却装回旧包：改为每版独立下载地址，不再受车机网络缓存影响\n- 下载前清理残留包，下载后校验状态码与文件大小，失败不会误装旧包\n- 下载完成不再自动弹安装器，改由「更新」按钮触发\n- 更新弹窗显示当前 versionCode（如 1.9.4（101）），可直接确认是否装到位\n\n沿用\n- 播放页歌名最多三行，长歌名不再被截断\n- 歌曲漫游弹窗去掉两行说明文字\n- 新安装默认项调整（返回桌面按钮、启动开驾驶舱、蓝牙歌词、热门/历史搜索、点击列表即播放；不显示退出按钮）",
   "history": []
 }
