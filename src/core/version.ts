@@ -1,4 +1,3 @@
-import { compareVer } from '@/utils'
 import { downloadNewVersion, getVersionInfo } from '@/utils/version'
 import versionActions from '@/store/version/action'
 import versionState, { type InitState } from '@/store/version/state'
@@ -50,12 +49,14 @@ export const checkUpdate = async() => {
   } else {
     versionInfo.status = 'idle'
     versionInfo.isUnknown = false
-    // 【v89】优先数字比较 versionCode；远程 JSON 没带 versionCode 时回退字符串比较（兼容旧格式）
+    // 【v92】远程 JSON 必须带 versionCode：只靠 versionName（恒 1.9.4）比不出新旧。
+    // 缺 versionCode 时判 unknown，不再走「1.9.4 vs 1.9.4.100 永远为旧」的字符串比较。
     const localCode = Number(process.versions.appCode)
     if (versionInfo.remoteCode != null && !Number.isNaN(localCode)) {
       versionInfo.isLatest = localCode >= versionInfo.remoteCode
-    } else if (compareVer(versionInfo.version, versionInfo.newVersion.version) != -1) {
-      versionInfo.isLatest = true
+    } else {
+      versionInfo.isUnknown = true
+      versionInfo.status = 'error'
     }
   }
 
@@ -72,17 +73,21 @@ export const checkUpdate = async() => {
 }
 
 export const downloadUpdate = () => {
+  const remoteCode = versionState.versionInfo.remoteCode
+  // 【v92】下载 URL 按 versionCode 拼 car-v{code}，没有 versionCode 就不下载
+  if (remoteCode == null) {
+    versionActions.setVersionInfo({ status: 'error' })
+    return
+  }
   versionActions.setVersionInfo({ status: 'downloading' })
   versionActions.setProgress({ total: 0, current: 0 })
 
-  downloadNewVersion(versionState.versionInfo.newVersion!.version, (total: number, current: number) => {
-    // console.log(total, current)
+  downloadNewVersion(remoteCode, (total: number, current: number) => {
     versionActions.setProgress({ total, current })
   }).then(() => {
     versionActions.setVersionInfo({ status: 'downloaded' })
   }).catch(() => {
     versionActions.setVersionInfo({ status: 'error' })
-    // console.log(err)
   })
 }
 

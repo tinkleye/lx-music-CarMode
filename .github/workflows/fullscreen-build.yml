@@ -8,6 +8,9 @@ on:
   push:
     branches:
       - master
+    # 【v92】发布 car-version.json 只需要更新文件，不重新构建 APK
+    paths-ignore:
+      - 'publish/**'
 
 jobs:
   build:
@@ -105,15 +108,22 @@ jobs:
           path: android/app/build/outputs/apk/release/lx-music-car-*.apk
           retention-days: 30
 
-      # 【v89】自动更新通道：固定 tag car-latest，每次 push 覆盖同一组资产。
-      # App 端读 publish/car-version.json 判断 versionCode，下载 URL 恒定指向这里。
-      - name: 8. 发布到 car-latest（自动更新通道）
+      # 【v92】一版一 tag：tag 名带 versionCode（car-v101），URL 每版唯一，
+      # 彻底避免固定 URL 被 CDN/网络缓存串版（v90→v91 在线更新装回旧包的真因）。
+      # App 端按远端 versionCode 拼 releases/download/car-v{code}/lx-music-car-{abi}.apk。
+      - name: 8. 读取 versionCode（生成 Release tag）
+        shell: bash
+        run: |
+          APP_CODE=$(node -p "require('./package.json').versionCode")
+          echo "APP_CODE=$APP_CODE" >> "$GITHUB_ENV"
+          echo "本次 tag: car-v$APP_CODE"
+
+      - name: 9. 发布到 car-v${{ env.APP_CODE }}（自动更新通道）
         if: github.ref == 'refs/heads/master'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: car-latest
-          name: 车机改造版（自动更新通道）
-          body: 由 CI 自动覆盖，始终只保留最新构建的 APK。请勿手动下载原版覆盖安装。
+          tag_name: car-v${{ env.APP_CODE }}
+          name: 车机改造版 v${{ env.APP_CODE }}
+          body: 自动更新专用产物，可直接覆盖安装。请勿手动下载上游原版覆盖。
           files: android/app/build/outputs/apk/release/lx-music-car-*.apk
-          overwrite_files: true
           prerelease: true

@@ -1,5 +1,5 @@
 import { httpGet } from '@/utils/request'
-import { downloadFile, stopDownload, temporaryDirectoryPath } from '@/utils/fs'
+import { downloadFile, stopDownload, temporaryDirectoryPath, existsFile, unlink } from '@/utils/fs'
 import { getSupportedAbis, installApk } from '@/utils/nativeModules/utils'
 import { APP_PROVIDER_NAME } from '@/config/constant'
 
@@ -82,47 +82,62 @@ const getTargetAbi = async() => {
   }
   return abis[abis.length - 1]
 }
+// 【v92】CI 只产出 arm64-v8a / armeabi-v7a / universal 三种包，
+// x86/x86_64 设备回落到 universal，避免拼出不存在的 URL 直接 404。
+const normalizeAbi = (abi) => abi == 'arm64-v8a' || abi == 'armeabi-v7a' ? abi : 'universal'
+
 let downloadJobId = null
 const noop = (total, download) => {}
-let apkSavePath
+// 【v92】固定落盘路径：不再放模块变量，app 重启后 updateApp 也能找到文件
+const APK_SAVE_PATH = temporaryDirectoryPath + '/lx-music-car.apk'
 
-export const downloadNewVersion = async(version, onDownload = noop) => {
-  const abi = await getTargetAbi()
-  // 【v89 修正点1】固定 tag car-latest + 固定文件名 lx-music-car-${abi}.apk。
-  // 原先用 v${version} 拼路径，version 是 1.9.4.98 四段而 CI 产物名只带 versionName 1.9.4，
-  // 永远对不上；固定文件名后大版本号怎么变都不影响 URL（version 参数保留兼容调用方）。
-  const url = `https://github.com/${CAR_REPO}/releases/download/car-latest/lx-music-car-${abi}.apk`
-  let savePath = temporaryDirectoryPath + '/lx-music-car.apk'
+export const downloadNewVersion = async(versionCode, onDownload = noop) => {
+  if (typeof versionCode != 'number' || !Number.isFinite(versionCode)) throw new Error('invalid versionCode')
+  const abi = normalizeAbi(await getTargetAbi())
+  // 【v92】一版一 tag：URL 随 versionCode 变化，彻底绕开固定 URL 的 CDN 缓存串版。
+  // 旧方案固定 car-latest + 固定文件名，车机网络缓存了上一版文件，导致「提示新版本、装回旧包」。
+  const url = `https://github.com/${CAR_REPO}/releases/download/car-v${versionCode}/lx-music-car-${abi}.apk`
 
-  if (downloadJobId) stopDownload(downloadJobId)
+  if (downloadJobId) {
+    stopDownload(downloadJobId)
+    downloadJobId = null
+  }
+  // 【v92】下载前清掉残留包：RNFS 遇到非 2xx 不抛错，旧文件留着会被 updateApp 误装
+  try {
+    if (await existsFile(APK_SAVE_PATH)) await unlink(APK_SAVE_PATH)
+  } catch (err) {}
 
-  const { jobId, promise } = downloadFile(url, savePath, {
+  const { jobId, promise } = downloadFile(url, APK_SAVE_PATH, {
     progressInterval: 500,
     connectionTimeout: 20000,
     readTimeout: 30000,
     begin({ statusCode, contentLength }) {
       onDownload(contentLength, 0)
-      // switch (statusCode) {
-      //   case 200:
-      //   case 206:
-      //     break
-      //   default:
-      //     onDownload(null, contentLength, 0)
-      //     break
-      // }
     },
     progress({ contentLength, bytesWritten }) {
       onDownload(contentLength, bytesWritten)
     },
   })
   downloadJobId = jobId
-  return promise.then(() => {
-    apkSavePath = savePath
-    return updateApp()
-  })
+
+  try {
+    const res = await promise
+    // 【v92】必须自己校验状态码和写入字节数：404/403 时 RNFS 也会 resolve
+    if (res.statusCode != 200 || !(res.bytesWritten > 0)) {
+      throw new Error(`download failed: status=${res.statusCode} bytes=${res.bytesWritten}`)
+    }
+  } catch (err) {
+    try {
+      if (await existsFile(APK_SAVE_PATH)) await unlink(APK_SAVE_PATH)
+    } catch (e) {}
+    throw err
+  } finally {
+    downloadJobId = null
+  }
+  // 【v92】下载完不再自动安装，由版本弹窗的按钮触发 updateApp（避免一次下载弹两次安装器）
 }
 
 export const updateApp = async() => {
-  if (!apkSavePath) throw new Error('apk Save Path is null')
-  await installApk(apkSavePath, APP_PROVIDER_NAME)
+  if (!await existsFile(APK_SAVE_PATH)) throw new Error('apk file not found')
+  await installApk(APK_SAVE_PATH, APP_PROVIDER_NAME)
 }

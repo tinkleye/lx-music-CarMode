@@ -77,7 +77,8 @@ const Content = memo(({ title, newVersionInfo }: {
   )
 })
 
-const currentVer = process.versions.app
+// 【v92】versionName 恒为 1.9.4，只有 versionCode 能区分版本；一起显示，便于确认车机装的是哪版
+const currentVer = `${process.versions.app}（${process.versions.appCode}）`
 const VersionModal = ({ componentId }: { componentId: string }) => {
   const theme = useTheme()
   const t = useI18n()
