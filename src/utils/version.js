@@ -15,7 +15,9 @@ const abis = [
 // 原 8 个源全部指向上游 lyswhut，上游一发新版就会提示群友下载官方原版（签名不同装不上）。
 // 三个镜像都指向同一个 car-version.json，任一可达即可；只保留 direct 类型（npm/gitee 上游源不再用）。
 // 【修正点2】单源风险：车机国内访问 raw.githubusercontent 常不通，保留 3 个镜像兜底。
-const CAR_REPO = 'tinkleye/lx-music-mobile'
+// 【2026-12-04】仓库已从 lx-music-mobile 改名为 lx-music-CarMode（GitHub 旧名会重定向，
+// 但直接用新名避免 CDN 缓存/镜像对重定向的处理差异）
+const CAR_REPO = 'tinkleye/lx-music-CarMode'
 const address = [
   [`https://raw.githubusercontent.com/${CAR_REPO}/master/publish/car-version.json`, 'direct'],
   [`https://cdn.jsdelivr.net/gh/${CAR_REPO}@master/publish/car-version.json`, 'direct'],
