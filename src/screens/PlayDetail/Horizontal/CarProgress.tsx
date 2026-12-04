@@ -12,7 +12,9 @@ import { useProgress } from '@/store/player/hook'
 const TOUCH_HEIGHT = 42
 export const CAR_PROGRESS_HEIGHT = TOUCH_HEIGHT
 const BAR_HEIGHT = 8
-const DOT_SIZE = 20
+// 【v87】导出给 CarPlayer：进度条容器需要留出 DOT_SIZE/2 的左右内边距，
+// 否则进度 0%/100% 时圆点会突出容器并压住两端时间
+export const DOT_SIZE = 20
 
 export default memo(() => {
   const theme = useTheme()
@@ -58,7 +60,9 @@ export default memo(() => {
 
   return (
     <View
-      style={{ height: TOUCH_HEIGHT, justifyContent: 'center' }}
+      // 【v87】圆点最左/最右时会超出本节点（落在 CarPlayer 给 progressBar 的 10dp 内边距里）：
+      // 显式声明 visible，避免 Android 侧把圆点裁成半圆
+      style={{ height: TOUCH_HEIGHT, justifyContent: 'center', overflow: 'visible' }}
       {...panResponder.panHandlers}
       onLayout={(e) => {
         setWidth(e.nativeEvent.layout.width)

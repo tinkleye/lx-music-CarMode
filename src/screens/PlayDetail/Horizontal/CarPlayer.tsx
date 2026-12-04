@@ -1,10 +1,10 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import { Animated, Easing, TouchableOpacity, View } from 'react-native'
+import { Animated, Easing, PanResponder, TouchableOpacity, View } from 'react-native'
 
 import { Icon } from '@/components/common/Icon'
 import Text from '@/components/common/Text'
 import Image from '@/components/common/Image'
-import CarProgress from './CarProgress'
+import CarProgress, { DOT_SIZE } from './CarProgress'
 import { useProgress, usePlayerMusicInfo, useIsPlay } from '@/store/player/hook'
 import { useTheme } from '@/store/theme/hook'
 import { pop } from '@/navigation'
@@ -24,6 +24,7 @@ import MusicAddBtn from './MoreBtn/MusicAddBtn'
 import PlayModeBtn from './MoreBtn/PlayModeBtn'
 import BlockSingerBtn from '@/screens/PlayDetail/components/BlockSingerBtn'
 import RoamBadge from '@/screens/PlayDetail/components/RoamBadge'
+import MarqueeText from './components/MarqueeText'
 
 // 【改造】车机模式播放页左栏：参考车机 App 截图重排
 // 顶部：返回 + 封面（黑胶唱片从封面右侧露出一截）+ 歌名/歌手
@@ -93,12 +94,21 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
     })
   }, [])
 
-  const back = () => {
-    void pop(commonState.componentIds.playDetail!)
-  }
   const showSetting = () => {
     popupRef.current?.show()
   }
+
+  // 【v87】左侧信息区下拉返回：替代原返回按钮（省下 40dp 给歌名/歌手）。
+  // 只挂信息区、不挂整栏——CarProgress 是 onStartShouldSetPanResponderCapture 全抢，
+  // 外层挂会跟进度条拖动抢手势；CarPlayList 也有自己的左滑手势，挂 carLeft 会一起接管。
+  // 兜底返回：点左侧导航任意项 / 系统返回键 / 沉浸歌词双击，均不受影响。
+  const pullBackResponder = useRef(PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_, g) =>
+      g.dy > 12 && g.dy > Math.abs(g.dx) * 1.6 && Math.abs(g.dx) < 60,
+    onPanResponderRelease: (_, g) => {
+      if (g.dy > 70 || g.vy > 0.6) void pop(commonState.componentIds.playDetail!)
+    },
+  })).current
   const handlePlayPrev = () => {
     void playPrev()
   }
@@ -109,8 +119,9 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
     togglePlay()
   }
 
-  // 黑胶唱片从封面右侧露出的宽度
-  const peekWidth = coverSize * 0.18
+  // 【v87】黑胶露出的留白 0.18 → 0.05：黑胶层被封面完全遮住，这里原本只是 56dp 纯空白，
+  // 加上 infoText.paddingLeft 后封面到歌名足有 100dp 空隙；收窄后省下的宽度全给歌名
+  const peekWidth = coverSize * 0.05
   // 【v73】大播放键上限 120→140，随封面扣减法放大
   const bigPlaySize = Math.max(Math.min(coverSize * 0.5, 140), 64)
   const sideBtnSize = bigPlaySize * 0.55
@@ -122,11 +133,8 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
           【v82】删除 v76 负边距（它把封面硬拉向屏幕顶、留白全挤在封面与播放条
           之间，实车实测仍贴顶）。现在 infoArea 在[infoArea 自身顶缘 → 播放条上缘]
           区间内对称居中：顶部空隙 = 底部空隙，与状态栏高度无关 */}
-      <View style={styles.infoArea}>
+      <View style={styles.infoArea} {...pullBackResponder.panHandlers}>
         <View style={styles.infoRow}>
-          <TouchableOpacity style={styles.backBtn} onPress={back} activeOpacity={0.5}>
-            <Icon name="chevron-left" size={18} color={theme['c-550']} />
-          </TouchableOpacity>
           <View style={{ width: coverSize + peekWidth, height: coverSize, justifyContent: 'center' }}>
             <View style={{
               position: 'absolute',
@@ -169,7 +177,8 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
                 行高稍微收紧一点，两行时看起来更整齐。
                 原右侧的收藏星形按钮无响应已移除，歌名可用宽度因此变宽 */}
             <Text numberOfLines={2} size={19} style={styles.songName} ellipsizeMode="tail">{musicInfo.name}</Text>
-            <Text numberOfLines={1} size={13} color={theme['c-font-label']}>{musicInfo.singer}</Text>
+            {/* 【v87】歌手恒定一行，超长跑马灯（无底色无边框）；容器撑满文字区剩余宽度 */}
+            <MarqueeText text={musicInfo.singer} size={13} color={theme['c-font-label']} style={styles.singerRow} />
           </View>
         </View>
       </View>
@@ -180,14 +189,19 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
         {/* 【v86】时间并入进度条同一行（左当前/右总长），不再单独占一行；进度条与播放键更贴近 */}
         <View style={[styles.progressRow, { gap: 6 }]}>
           <Text size={12} color={theme['c-500']} style={[styles.timeNow, { minWidth: TIME_COL_W }]}>{nowPlayTimeStr}</Text>
-          <View style={styles.progressBar}>
+          {/* 【v87】左右各留 DOT_SIZE/2 内边距：进度 0%/100% 时圆点突出进度条容器，
+              原本会压住两端时间文字（gap 仅 6dp，圆点溢出 10dp）。内联写，避免 createStyle 二次缩放 */}
+          <View style={[styles.progressBar, { paddingHorizontal: DOT_SIZE / 2 }]}>
             <CarProgress />
           </View>
           <Text size={12} color={theme['c-500']} style={[styles.timeMax, { minWidth: TIME_COL_W }]}>{maxPlayTimeStr}</Text>
         </View>
 
         <View style={styles.controlsRow}>
-          <PlayModeBtn />
+          {/* 【v87】两端按钮容器收到 SUB_ROW_H（图标仍 20）：原容器沿用 Header 的
+              scaleSizeW(42)≈121dp，5 按钮 + gap(createStyle 放大后≈57.6dp) 总宽超容器，
+              居中失效、两端被裁，看起来贴导航栏且不对称 */}
+          <PlayModeBtn boxSize={SUB_ROW_H} />
           <TouchableOpacity style={{ ...styles.cotrolBtn, width: sideBtnSize, height: sideBtnSize }} activeOpacity={0.5} onPress={handlePlayPrev}>
             <Icon name="prevMusic" color={theme['c-button-font']} rawSize={sideBtnSize * 0.7} />
           </TouchableOpacity>
@@ -203,7 +217,7 @@ export default memo(({ coverSize, onShowPlayList }: { coverSize: number, onShowP
           {/* 【改造】当前播放列表：点击后在左栏显示队列，10 秒无操作自动返回；
               【v56】图标颜色改与循环按钮一致（c-550）；
               【v58】改用与循环按钮相同的 Btn 组件，尺寸/粗细一致 */}
-          <Btn icon="menu" onPress={onShowPlayList} />
+          <Btn icon="menu" boxSize={SUB_ROW_H} onPress={onShowPlayList} />
         </View>
 
         <View style={[styles.subRow, { height: SUB_ROW_H }]}>
@@ -253,24 +267,23 @@ const styles = createStyle({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  backBtn: {
-    justifyContent: 'center',
-    alignItems: 'center',
-    width: 36,
-    height: 48,
-    marginRight: 4,
-  },
   infoText: {
     flexGrow: 1,
     flexShrink: 1,
-    // 星形收藏按钮移除后，歌名右侧不再预留按钮宽度，左右内边距也收紧
-    paddingLeft: 16,
-    paddingRight: 2,
+    // 【v87】16 → 6（createStyle 会放大到 ≈46dp，原来封面到歌名足有 100dp 空隙）；
+    // paddingRight 2 → 4：与 progressRow 的 paddingHorizontal:4 一致，右边界精确对齐时间列
+    paddingLeft: 6,
+    paddingRight: 4,
     gap: 4,
   },
   songName: {
     // createStyle 会对 lineHeight 做字号缩放，这里写原始值即可
     lineHeight: 25,
+  },
+  // 【v87】歌手跑马灯容器：column 布局下宽度默认 stretch 撑满文字区，
+  // flexShrink 防止歌名两行时把这一行压掉
+  singerRow: {
+    flexShrink: 0,
   },
   roamRow: {
     flexDirection: 'row',
@@ -298,8 +311,9 @@ const styles = createStyle({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    // 控制行多了一个「播放列表」按钮，间距略收，避免窄屏下挤出去
-    gap: 20,
+    // 【v87】20 → 6：createStyle 会把 gap 按 scaleSizeW 放大（20 ≈ 57.6dp），
+    // 5 个按钮总宽因此超出左栏，居中失效、两端被裁。收到 6（≈17dp）后组宽回到容器内
+    gap: 6,
   },
   subRow: {
     flexGrow: 0,

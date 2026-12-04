@@ -7,7 +7,7 @@ import { updateSetting } from '@/core/common'
 import Btn from './Btn'
 
 
-export default memo(() => {
+export default memo(({ boxSize }: { boxSize?: number }) => {
   const togglePlayMethod = useSettingValue('player.togglePlayMethod')
   const t = useI18n()
 
@@ -59,5 +59,5 @@ export default memo(() => {
     return playModeIcon
   }, [togglePlayMethod])
 
-  return <Btn icon={playModeIcon} onPress={toggleNextPlayMode} />
+  return <Btn icon={playModeIcon} boxSize={boxSize} onPress={toggleNextPlayMode} />
 })
