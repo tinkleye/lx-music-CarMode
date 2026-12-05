@@ -142,6 +142,51 @@ export const setVoiceIntentService = (enable: boolean) => {
   return UtilsModule.setVoiceIntentService(enable) as Promise<boolean>
 }
 
+/**
+ * 【v95】语音运行时诊断（原生内存快照，秒级刷新，不写磁盘）：
+ * - running / readerAlive：服务与读线程是否活着
+ * - reconnects / stalls：读流重连次数 / 被判停滞强制重建次数
+ * - lines / hits / forwards：读到的日志行、命中的指令、向界面转发的次数
+ * - *Ago：距各事件发生过的毫秒数，-1 = 从未发生
+ * - receiverRegistered：原生广播接收器是否挂上
+ */
+export interface VoiceRuntimeDiag {
+  running: boolean
+  readerAlive: boolean
+  receiverRegistered: boolean
+  reconnects: number
+  stalls: number
+  serviceUpAgo: number
+  lastLineAgo: number
+  lastHitAgo: number
+  lastForwardAgo: number
+  streamUpAgo: number
+  lines: number
+  hits: number
+  forwards: number
+  lastHitType: string
+  lastHitText: string
+  lastRawLine: string
+  recent: string[]
+}
+export const getVoiceDiag = UtilsModule.getVoiceDiag as () => Promise<VoiceRuntimeDiag>
+
+/** 【v95】车机语音引擎最近有没有输出识别帧（一次性 dump，不跟随） */
+export interface VoiceLogProbe {
+  /** 过滤后读到的总行数，0 = 车机引擎这段时间没往这些 tag 输出 */
+  total: number
+  /** 含 20055/20051 帧的行数 */
+  frames: number
+  /** 含免唤醒关键词（keywword）的行数 */
+  mvw: number
+  /** 最后一行原文（截断 200 字符） */
+  lastLine: string
+}
+export const probeVoiceLogs = UtilsModule.probeVoiceLogs as () => Promise<VoiceLogProbe>
+
+/** 【v95】重挂语音广播接收器（服务在发、界面收不到时由看门狗调用） */
+export const ensureVoiceIntentReceiver = UtilsModule.ensureVoiceIntentReceiver as () => Promise<boolean>
+
 export interface VoiceIntentParams {
   type: 'sr20055' | 'sr20051' | 'mvw' | 'lxdiag'
   text: string

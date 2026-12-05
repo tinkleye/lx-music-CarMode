@@ -9,7 +9,7 @@ import { startRoam } from '@/core/roam'
 import { LIST_IDS } from '@/config/constant'
 import { toast } from '@/utils/tools'
 import { AppState } from 'react-native'
-import { isVoiceLogReadable, setVoiceIntentService, onVoiceIntent } from '@/utils/nativeModules/utils'
+import { isVoiceLogReadable, setVoiceIntentService, onVoiceIntent, getVoiceDiag, ensureVoiceIntentReceiver } from '@/utils/nativeModules/utils'
 
 /**
  * 【v72】星途语音搜歌：接收 VoiceIntentService 转发的语音识别结果，
@@ -452,6 +452,87 @@ const handleSr20051 = (text: string, intentJson?: string) => {
 
 let inited = false
 
+/** 【v95】界面侧接收统计：与原生 forwards 对比，判断"服务在发、界面收不到" */
+let receivedCount = 0
+let lastReceivedMs = 0
+let lastRepairMs = 0
+let permWarned = false
+let watchdogTimer: ReturnType<typeof setInterval> | null = null
+let watchdogTicks = 0
+/** 首次读数对齐基准：只在"之后新增的转发"与"之后新增的接收"之间比较增量 */
+let forwardBaseline = -1
+let receiveBaseline = 0
+
+export const getVoiceReceiveStats = () => ({
+  received: receivedCount,
+  lastReceivedAgo: lastReceivedMs ? Date.now() - lastReceivedMs : -1,
+})
+
+const isVoiceEnabled = () =>
+  settingState.setting['common.voiceSearchCar'] || settingState.setting['common.voiceControlCar']
+
+/** 【v95】供「语音诊断」面板手动重启服务：先停再起，等价于用户手动关开开关 */
+export const restartVoiceService = async(): Promise<boolean> => {
+  try {
+    await setVoiceIntentService(false)
+    await new Promise(resolve => setTimeout(resolve, 300))
+    await setVoiceIntentService(true)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 【v95】语音看门狗（每 60 秒一次，仅在开关开启时动作）：
+ * 1. 服务已被系统杀掉 → 静默拉起（权限还在才拉）；
+ * 2. 服务在发广播但界面收不到（原生 forwards 明显多于本地 received）→
+ *    接收器丢了，调原生重挂一次（5 分钟内最多一次，避免反复抖动）；
+ * 3. 每 5 分钟复检一次 READ_LOGS，掉了就提示一次（不再全程静默）。
+ *
+ * 这三条对应"语音用一会儿就失效"的三个断点：服务死、接收者丢、权限被 ROM 回收。
+ */
+const tickWatchdog = async() => {
+  if (!isVoiceEnabled()) return
+  watchdogTicks++
+  try {
+    const diag = await getVoiceDiag()
+    if (!diag.running) {
+      const ok = await isVoiceLogReadable()
+      if (!ok) return
+      await setVoiceIntentService(true)
+      return
+    }
+    if (forwardBaseline < 0) {
+      // 首次读数只对齐基准：app 启动前已转发过的条数不应算作"界面漏收"
+      forwardBaseline = diag.forwards
+      receiveBaseline = receivedCount
+    } else {
+      const deltaForward = diag.forwards - forwardBaseline
+      const deltaReceived = receivedCount - receiveBaseline
+      if (deltaForward > deltaReceived + 1 && Date.now() - lastRepairMs > 5 * 60 * 1000) {
+        lastRepairMs = Date.now()
+        const ok = await ensureVoiceIntentReceiver()
+        forwardBaseline = diag.forwards
+        receiveBaseline = receivedCount
+        console.log('voice receiver repaired:', ok, 'deltaForward:', deltaForward, 'deltaReceived:', deltaReceived)
+      }
+    }
+    if (watchdogTicks % 5 == 0 && !permWarned) {
+      const ok = await isVoiceLogReadable()
+      if (!ok) {
+        permWarned = true
+        toast(global.i18n.t('voice_need_grant'))
+      }
+    }
+  } catch {}
+}
+
+const startWatchdog = () => {
+  if (watchdogTimer) return
+  watchdogTimer = setInterval(() => { void tickWatchdog() }, 60 * 1000)
+}
+
 /**
  * 应用启动时挂事件监听（订阅一次，运行时按开关状态过滤）；
  * 开关任一开启时复检权限：通过则拉起服务，失败则提示重新授权。
@@ -459,11 +540,15 @@ let inited = false
  * 【v79】服务自愈：app 回前台时若开关仍开启，静默复检授权并幂等拉起服务
  * （原生 startReader 自带线程存活检查，重复拉起无害）——修复"服务被系统
  * 杀死后无人复活"的缺口，不打扰、不弹窗。
+ *
+ * 【v95】再加 60 秒看门狗（前台运行期间持续生效）+ 接收器重挂 + 授权复检。
  */
 export const initVoiceIntent = () => {
   if (inited) return
   inited = true
   onVoiceIntent(params => {
+    receivedCount++
+    lastReceivedMs = Date.now()
     if (params.type == 'sr20055') handleSr20055(params.text)
     else if (params.type == 'sr20051') handleSr20051(params.text, params.intent)
     // 【v84】免唤醒关键词命中（EMvwSessionLEFT keywword 行）
@@ -471,9 +556,6 @@ export const initVoiceIntent = () => {
     // 【v83】端到端测试指令回执：收到即证明"授权→监听→转发"全链路通
     else if (params.type == 'lxdiag') toast(global.i18n.t('voice_e2e_ok'))
   })
-
-  const isVoiceEnabled = () =>
-    settingState.setting['common.voiceSearchCar'] || settingState.setting['common.voiceControlCar']
 
   // 【v79】服务自愈：回前台静默复检授权并幂等拉起服务（不打扰、不弹窗）
   AppState.addEventListener('change', state => {
@@ -498,4 +580,6 @@ export const initVoiceIntent = () => {
       })
     })
   }
+
+  startWatchdog()
 }

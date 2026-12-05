@@ -43,6 +43,9 @@ public class UtilsModule extends ReactContextBaseJavaModule {
 
   private int listenerCount = 0;
 
+  /** 【v95】持有语音广播接收器引用，供 JS 看门狗在"服务在发、界面收不到"时重挂一次 */
+  private BroadcastReceiver voiceReceiver;
+
   UtilsEvent utilsEvent;
 
   UtilsModule(ReactApplicationContext reactContext) {
@@ -117,10 +120,43 @@ public class UtilsModule extends ReactContextBaseJavaModule {
         params.putString("type", intent.getStringExtra("type"));
         params.putString("text", intent.getStringExtra("text"));
         params.putString("intent", intent.getStringExtra("intent"));
-        utilsEvent.sendEvent(utilsEvent.VOICE_INTENT, params);
+        try {
+          utilsEvent.sendEvent(utilsEvent.VOICE_INTENT, params);
+        } catch (Exception e) {
+          // 【v95】React 实例已销毁时 emit 会抛异常，不能让它炸掉广播接收器
+          Log.w("Utils", "voice intent emit failed", e);
+        }
       }
     };
-    reactContext.registerReceiver(voiceReceiver, filter);
+    this.voiceReceiver = voiceReceiver;
+    try {
+      reactContext.registerReceiver(voiceReceiver, filter);
+    } catch (Exception e) {
+      // 【v95】注册失败（context 已失效等）不再让构造流程崩掉；JS 看门狗会再调一次
+      Log.w("Utils", "registerVoiceIntentReceiver failed", e);
+    }
+  }
+
+  /**
+   * 【v95】重挂语音广播接收器：服务在被系统重建、React 实例变化后可能出现
+   * "服务在发广播但没有接收者"的半死状态。JS 看门狗比对"原生已转发条数"与
+   * "界面已收到条数"，明显不匹配时调用本方法重挂一次。
+   */
+  @ReactMethod
+  public void ensureVoiceIntentReceiver(Promise promise) {
+    try {
+      BroadcastReceiver old = this.voiceReceiver;
+      if (old != null) {
+        try {
+          reactContext.unregisterReceiver(old);
+        } catch (Exception ignore) {}
+        this.voiceReceiver = null;
+      }
+      registerVoiceIntentReceiver();
+      promise.resolve(this.voiceReceiver != null);
+    } catch (Exception e) {
+      promise.reject("Utils", "ensureVoiceIntentReceiver failed", e);
+    }
   }
 
   /**
@@ -616,6 +652,109 @@ public class UtilsModule extends ReactContextBaseJavaModule {
     } catch (Exception e) {
       promise.reject("Utils", "setVoiceIntentService failed", e);
     }
+  }
+
+  /** 距今毫秒数；从未发生过返回 -1（JS 侧显示"无记录"） */
+  private double agoMs(long ts) {
+    if (ts <= 0) return -1;
+    return (double) (System.currentTimeMillis() - ts);
+  }
+
+  /**
+   * 【v95】语音运行时诊断：服务存活 / 读线程状态 / 重连与停滞次数 / 读行数 /
+   * 命中与转发次数 / 最近命中与转发时间 / 最近 10 条命中原文。
+   * 设置页「语音诊断」直接消费，替代"导 logcat 才能定位"。
+   */
+  @ReactMethod
+  public void getVoiceDiag(Promise promise) {
+    try {
+      WritableMap map = Arguments.createMap();
+      map.putBoolean("running", VoiceIntentService.Diag.serviceRunning);
+      map.putBoolean("readerAlive", VoiceIntentService.Diag.readerAlive);
+      map.putBoolean("receiverRegistered", voiceReceiver != null);
+      map.putInt("reconnects", VoiceIntentService.Diag.reconnectCount);
+      map.putInt("stalls", VoiceIntentService.Diag.stallRestarts);
+      map.putDouble("serviceUpAgo", agoMs(VoiceIntentService.Diag.serviceStartMs));
+      map.putDouble("lastLineAgo", agoMs(VoiceIntentService.Diag.lastLineMs));
+      map.putDouble("lastHitAgo", agoMs(VoiceIntentService.Diag.lastHitMs));
+      map.putDouble("lastForwardAgo", agoMs(VoiceIntentService.Diag.lastForwardMs));
+      map.putDouble("streamUpAgo", agoMs(VoiceIntentService.Diag.lastStreamStartMs));
+      map.putInt("lines", (int) Math.min(VoiceIntentService.Diag.lineCount, Integer.MAX_VALUE));
+      map.putInt("hits", (int) Math.min(VoiceIntentService.Diag.hitCount, Integer.MAX_VALUE));
+      map.putInt("forwards", (int) Math.min(VoiceIntentService.Diag.forwardCount, Integer.MAX_VALUE));
+      map.putString("lastHitType", VoiceIntentService.Diag.lastHitType);
+      map.putString("lastHitText", VoiceIntentService.Diag.lastHitText);
+      map.putString("lastRawLine", VoiceIntentService.Diag.lastRawLine);
+      WritableArray recent = Arguments.createArray();
+      for (String entry : VoiceIntentService.Diag.recentEntries()) recent.pushString(entry);
+      map.putArray("recent", recent);
+      promise.resolve(map);
+    } catch (Exception e) {
+      promise.reject("Utils", "getVoiceDiag failed", e);
+    }
+  }
+
+  /**
+   * 【v95】一次性探测车机语音引擎最近有没有输出识别帧：
+   * 直接 dump 最近若干条 SrSolution / EMvwSession 日志（不跟随），
+   * 统计总数、20055/20051 帧数、免唤醒关键词行数，并回传最后一行原文。
+   *
+   * 用途：用户说了一句但没反应时点一下——
+   * - total=0 → 车机引擎这段时间根本没输出（与我们无关，需要换读取通道或引擎侧问题）；
+   * - total>0 但 frames=0 → 引擎在输出，但帧格式/字段变了；
+   * - frames>0 → 引擎正常，断点在服务/广播/JS，配合服务状态继续定位。
+   */
+  @ReactMethod
+  public void probeVoiceLogs(Promise promise) {
+    new Thread(() -> {
+      BufferedReader reader = null;
+      Process p = null;
+      try {
+        // 【v95】只看最近 10 分钟：logcat 的 "-t <时间串>" 是"从该时刻起到现在"，
+        // 语义确定（对比 "-t <条数>" 是先截原始行再过滤，车机日志吵时会一条不剩）。
+        String since = null;
+        try {
+          since = new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS", java.util.Locale.US)
+            .format(new java.util.Date(System.currentTimeMillis() - 10 * 60 * 1000));
+        } catch (Exception ignore) {}
+        String[] tags = {"SrSolution:V", "EMvwSession:V", "EMvwSessionLEFT:V", "SrEngine:V", "*:S"};
+        java.util.ArrayList<String> cmd = new java.util.ArrayList<>();
+        java.util.Collections.addAll(cmd, "logcat", "-d", "-v", "brief", "-b", "all");
+        if (since != null) {
+          cmd.add("-t");
+          cmd.add(since);
+        }
+        java.util.Collections.addAll(cmd, tags);
+        p = Runtime.getRuntime().exec(cmd.toArray(new String[0]));
+        reader = new BufferedReader(new InputStreamReader(p.getInputStream()));
+        String line;
+        int total = 0, frames = 0, mvw = 0;
+        String last = "";
+        long deadline = System.currentTimeMillis() + 2000;
+        while ((line = reader.readLine()) != null) {
+          if (!line.startsWith("---------")) {
+            total++;
+            if (line.contains("20055") || line.contains("20051")) frames++;
+            if (line.contains("keywword")) mvw++;
+            if (line.length() > 200) line = line.substring(0, 200);
+            last = line;
+          }
+          if (System.currentTimeMillis() > deadline) break;
+        }
+        if (p != null) p.destroy();
+        WritableMap map = Arguments.createMap();
+        map.putInt("total", total);
+        map.putInt("frames", frames);
+        map.putInt("mvw", mvw);
+        map.putString("lastLine", last);
+        promise.resolve(map);
+      } catch (Exception e) {
+        promise.reject("Utils", "probeVoiceLogs failed", e);
+      } finally {
+        try { if (reader != null) reader.close(); } catch (Exception ignore) {}
+        if (p != null) p.destroy();
+      }
+    }).start();
   }
 }
 

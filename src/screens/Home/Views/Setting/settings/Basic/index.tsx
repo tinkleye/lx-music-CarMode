@@ -20,6 +20,7 @@ import CarUIScale from './CarUIScale'
 import OpenDriveHome from './OpenDriveHome'
 import VoiceSearchCar from './VoiceSearchCar'
 import VoiceControlCar from './VoiceControlCar'
+import VoiceRuntimeCard from './VoiceRuntimeCard'
 import IsShowBackBtn from './IsShowBackBtn'
 import IsShowExitBtn from './IsShowExitBtn'
 import DrawerLayoutPosition from './DrawerLayoutPosition'
@@ -58,6 +59,8 @@ export default memo(() => {
       {carMode ? <OpenDriveHome /> : null}
       {carMode ? <VoiceSearchCar /> : null}
       {carMode ? <VoiceControlCar /> : null}
+      {/* 【v95】语音诊断：服务/读流/命中/接收四层状态 + 探测车机日志 + 重启服务 */}
+      {carMode ? <VoiceRuntimeCard /> : null}
       <Theme />
       <DrawerLayoutPosition />
       <Language />
