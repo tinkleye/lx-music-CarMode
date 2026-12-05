@@ -6,7 +6,7 @@ import { memo, useRef, useState } from 'react'
 import { ScrollView, View } from 'react-native'
 import { useSettingValue } from '@/store/setting/hook'
 import { useTheme } from '@/store/theme/hook'
-import { isVoiceLogReadable, setVoiceIntentService, getVoiceAuthDiag, type VoiceAuthDiag } from '@/utils/nativeModules/utils'
+import { isVoiceLogReadable, setVoiceIntentService, setVoiceEnabledFlag, getVoiceAuthDiag, type VoiceAuthDiag } from '@/utils/nativeModules/utils'
 
 import CheckBoxItem from '../../components/CheckBoxItem'
 import Dialog, { type DialogType } from '@/components/common/Dialog'
@@ -59,6 +59,8 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
 
   const grantAndStart = () => {
     updateSetting({ [settingKey]: true } as any)
+    // 【v96】立刻写"语音已开"标记：开机自启据此决定是否拉起服务，不能等看门狗 30s 后才写
+    setVoiceEnabledFlag(true)?.catch(() => {})
     // 【v79】启动失败可见化，不再静默吞掉
     setVoiceIntentService(true)?.catch(() => {
       toast(t('voice_service_start_failed'))
@@ -71,7 +73,10 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
     if (!val) {
       updateSetting({ [settingKey]: false } as any)
       // 另一个开关仍开启时服务继续运行
-      if (!isServiceNeeded()) setVoiceIntentService(false)?.catch(() => {})
+      if (!isServiceNeeded()) {
+        setVoiceEnabledFlag(false)?.catch(() => {})
+        setVoiceIntentService(false)?.catch(() => {})
+      }
       return
     }
     const ok = await isVoiceLogReadable()

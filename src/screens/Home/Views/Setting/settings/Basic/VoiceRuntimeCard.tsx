@@ -11,10 +11,11 @@ import { useTheme } from '@/store/theme/hook'
 import {
   getVoiceDiag,
   probeVoiceLogs,
+  setVoicePipeMode,
   type VoiceRuntimeDiag,
   type VoiceLogProbe,
 } from '@/utils/nativeModules/utils'
-import { getVoiceReceiveStats, restartVoiceService } from '@/core/voiceIntent'
+import { getVoiceReceiveStats, getChannelStats, restartVoiceService } from '@/core/voiceIntent'
 
 /**
  * 【v95】语音诊断卡片：解决"语音用一会儿就失效、只能靠导 logcat 猜"的问题。
@@ -35,6 +36,7 @@ export default memo(() => {
   const [probe, setProbe] = useState<VoiceLogProbe | null>(null)
   const [probing, setProbing] = useState(false)
   const [restarting, setRestarting] = useState(false)
+  const [pipeBusy, setPipeBusy] = useState(false)
 
   const refresh = useCallback(async() => {
     try {
@@ -71,6 +73,20 @@ export default memo(() => {
     setTimeout(() => { void refresh() }, 800)
   }
 
+  /** 【v96】切换 buffer：main,system（默认，噪声低）↔ all（兼容模式） */
+  const handlePipe = async() => {
+    if (pipeBusy || diag == null) return
+    setPipeBusy(true)
+    try {
+      await setVoicePipeMode(diag.pipeMode !== 'all')
+      setTimeout(() => { void refresh() }, 1000)
+    } catch {
+      // 切换失败保持原样，诊断卡下一轮刷新会显示真实 mode
+    } finally {
+      setPipeBusy(false)
+    }
+  }
+
   const fmtAgo = (ms: number) => {
     if (ms < 0) return t('voice_rt_never')
     const s = Math.floor(ms / 1000)
@@ -90,6 +106,8 @@ export default memo(() => {
     readerParts.push(t(diag.readerAlive ? 'voice_rt_reader_ok' : 'voice_rt_reader_dead'))
     if (diag.reconnects > 0) readerParts.push(t('voice_rt_reconnect', { n: String(diag.reconnects) }))
     if (diag.stalls > 0) readerParts.push(t('voice_rt_stall', { n: String(diag.stalls) }))
+    // 【v96】免唤醒行实际拼写：ROM 改成 keyword 时能一眼看出来
+    if (diag.keywordSpelling) readerParts.push(`${t('voice_rt_spelling')}: ${diag.keywordSpelling}`)
   }
   const readerText = diag == null ? loading : readerParts.join(' · ')
 
@@ -107,6 +125,26 @@ export default memo(() => {
     : diag.lastHitAgo < 0
       ? t('voice_rt_never')
       : `[${diag.lastHitType}] ${diag.lastHitText} · ${fmtAgo(diag.lastHitAgo)}`
+
+  // 【v96】分通道命中：判断"没有反应"到底断在哪条通道上
+  const ch = getChannelStats()
+  const channelsText = diag == null
+    ? loading
+    : t('voice_rt_channels_val', {
+      a: String(diag.cSr20055),
+      b: String(diag.cSr20051),
+      c: String(diag.cMvw),
+      d: String(diag.cGkai),
+      e: String(diag.cSrtext),
+    })
+  const lastVoiceText = diag == null ? loading : fmtAgo(diag.lastVoiceLineAgo)
+  const queueText = diag == null ? loading : t('voice_rt_queue_val', { n: String(diag.pending) })
+  const pipeText = diag == null ? loading : diag.pipeMode
+  const bootText = diag == null
+    ? loading
+    : diag.bootReceivedAgo < 0
+      ? t('voice_rt_boot_none')
+      : t('voice_rt_boot_ok', { ago: fmtAgo(diag.bootReceivedAgo) })
 
   const probeText = probe == null
     ? ''
@@ -141,17 +179,50 @@ export default memo(() => {
           <Text style={styles.val} size={13} color={theme['c-font-label']}>{readerText}</Text>
         </View>
         <View style={styles.row}>
+          <Text style={styles.label} size={13} color={theme['c-font']}>{t('voice_rt_pipe')}</Text>
+          <Text style={styles.val} size={13} color={theme['c-font-label']}>{pipeText}</Text>
+        </View>
+        <View style={styles.row}>
           <Text style={styles.label} size={13} color={theme['c-font']}>{t('voice_rt_count')}</Text>
           <Text style={styles.val} size={13} color={theme['c-font-label']}>{countText}</Text>
+        </View>
+        <View style={styles.row}>
+          <Text style={styles.label} size={13} color={theme['c-font']}>{t('voice_rt_channels')}</Text>
+          <Text style={styles.val} size={13} color={theme['c-font-label']}>{channelsText}</Text>
+        </View>
+        <View style={styles.row}>
+          <Text style={styles.label} size={13} color={theme['c-font']}>{t('voice_rt_last_voice')}</Text>
+          <Text style={styles.val} size={13} color={theme['c-font-label']}>{lastVoiceText}</Text>
         </View>
         <View style={styles.row}>
           <Text style={styles.label} size={13} color={theme['c-font']}>{t('voice_rt_received')}</Text>
           <Text style={styles.val} size={13} color={theme['c-font-label']}>{recvText}</Text>
         </View>
         <View style={styles.row}>
+          <Text style={styles.label} size={13} color={theme['c-font']}>{t('voice_rt_queue')}</Text>
+          <Text style={styles.val} size={13} color={theme['c-font-label']}>{queueText}</Text>
+        </View>
+        <View style={styles.row}>
+          <Text style={styles.label} size={13} color={theme['c-font']}>{t('voice_rt_boot')}</Text>
+          <Text style={styles.val} size={13} color={theme['c-font-label']}>{bootText}</Text>
+        </View>
+        <View style={styles.row}>
           <Text style={styles.label} size={13} color={theme['c-font']}>{t('voice_rt_last_hit')}</Text>
           <Text style={styles.val} size={13} color={theme['c-font-label']}>{lastHitText}</Text>
         </View>
+        {
+          // 【v96】GKAI 原文：只采集不执行，先让用户看清它输出的是整句还是逐字帧
+          ch.gkaiRecent.length
+            ? (
+                <View style={styles.block}>
+                  <Text size={12} color={theme['c-font-label']}>{t('voice_rt_gkai_recent')}</Text>
+                  {ch.gkaiRecent.slice().reverse().map((entry, idx) => (
+                    <Text key={idx} style={styles.recentItem} size={12} color={theme['c-500']}>{entry}</Text>
+                  ))}
+                </View>
+              )
+            : null
+        }
         {
           // 【v95】最近日志原文：判断"车机有没有输出、帧格式有没有变"最直接的证据
           diag != null && diag.lastRawLine !== ''
@@ -185,6 +256,7 @@ export default memo(() => {
           <Button onPress={() => { void refresh() }}>{t('voice_rt_refresh')}</Button>
           <Button onPress={handleProbe} disabled={probing}>{t(probing ? 'voice_rt_probing' : 'voice_rt_probe')}</Button>
           <Button onPress={handleRestart} disabled={restarting}>{t('voice_rt_restart')}</Button>
+          <Button onPress={handlePipe} disabled={pipeBusy}>{t('voice_rt_pipe_switch')}</Button>
         </View>
       </View>
     </SubTitle>

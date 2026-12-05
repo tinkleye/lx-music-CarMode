@@ -9,7 +9,7 @@ import { startRoam } from '@/core/roam'
 import { LIST_IDS } from '@/config/constant'
 import { toast } from '@/utils/tools'
 import { AppState } from 'react-native'
-import { isVoiceLogReadable, setVoiceIntentService, onVoiceIntent, getVoiceDiag, ensureVoiceIntentReceiver } from '@/utils/nativeModules/utils'
+import { isVoiceLogReadable, setVoiceIntentService, onVoiceIntent, getVoiceDiag, ensureVoiceIntentReceiver, consumeVoiceIntents, setVoiceEnabledFlag } from '@/utils/nativeModules/utils'
 
 /**
  * 【v72】星途语音搜歌：接收 VoiceIntentService 转发的语音识别结果，
@@ -42,8 +42,18 @@ type ControlAction = 'pause' | 'resume' | 'next' | 'prev' | 'alternative' | 'col
 let lastCloudSong: { songName: string, singerName: string, ts: number } | null = null
 
 let lastProcessed: { key: string, ts: number } | null = null
+/**
+ * 【v96】两层去重：
+ * - 跨通道同源 1500ms：同一句话会分别从 20055（本地终帧）、20051（云端语义）、
+ *   gkai、srtext 到达，文本可能带标点差异 → 归一化后只执行一次；
+ * - 同通道重说 300ms：人的语速再快也不会有 300ms 内重复整句，这个窗口只拦
+ *   "同一通道重复投递"，不会吞掉用户连说的两遍"下一首"。
+ */
 const DEDUPE_MS = 1500
+const DEDUPE_SAME_CHANNEL_MS = 300
 const CLOUD_TTL_MS = 5000
+
+type VoiceSource = 'sr20055' | 'sr20051' | 'mvw' | 'gkai' | 'srtext'
 
 /** 只认播放类前缀，导航/空调/电话等指令直接忽略 */
 const PLAY_PREFIX_RE = /^(?:请|帮我|给我|我)?(?:想|要)?(?:播放|放一首|放首|放点|放个|点一首|点首|点播|来一首|来首|来首歌|放首歌|我想听|我要听|我想|我要|听一下|听|放)/
@@ -304,11 +314,33 @@ const executeControl = (action: ControlAction) => {
   }
 }
 
-/** 同句去重：1.5 秒内同一句只处理一次（20055/20051 都会带同一句文本） */
-const tryConsume = (key: string): boolean => {
+/**
+ * 【v96】文本归一化：去空白/标点/句尾语气词，只留汉字字母数字。
+ * 用于跨通道同源判定——20055 与 20051 的同一句话常带标点差异，
+ * 不归一化就会因 key 不同而去重失效（同一句执行两次）。
+ */
+const normalizeVoiceText = (text: string) => text
+  .replace(/[\s，。、？！,.\?!"'“”‘’：:；;（）()《》\[\]…—\-~·]/g, '')
+  .replace(TAIL_WORDS_RE, '')
+  .toLowerCase()
+
+const lastBySource: Partial<Record<VoiceSource, { key: string, ts: number }>> = {}
+
+/**
+ * 【v96】两层去重，见上方常量注释。
+ * @param source 该文本来自哪条通道（同通道窗口比跨通道窗口短得多）
+ */
+const tryConsume = (text: string, source: VoiceSource = 'sr20055'): boolean => {
+  const key = normalizeVoiceText(text)
+  if (!key) return false
   const now = Date.now()
-  if (lastProcessed && lastProcessed.key == key && now - lastProcessed.ts < DEDUPE_MS) return false
+  // 第一层：跨通道同源 —— 1500ms 内同一句话只执行一次
+  if (lastProcessed && lastProcessed.key === key && now - lastProcessed.ts < DEDUPE_MS) return false
+  // 第二层：同通道重复投递 —— 300ms，不拦用户连说的两遍
+  const prev = lastBySource[source]
+  if (prev && prev.key === key && now - prev.ts < DEDUPE_SAME_CHANNEL_MS) return false
   lastProcessed = { key, ts: now }
+  lastBySource[source] = { key, ts: now }
   return true
 }
 
@@ -342,8 +374,60 @@ const handleMvwKeyword = (word: string) => {
   }
   if (!action) return
   // 与 20055/20051 同 key（车机输出的关键词即用户原话），三通道防抖合并
-  if (!tryConsume(word)) return
+  if (!tryConsume(word, 'mvw')) return
   executeControl(action)
+}
+
+/** 【v96】GKAI 通道采集计数与最近原文：只观察不执行（setAsr 可能是逐字帧） */
+const gkaiRecent: string[] = []
+let gkaiCount = 0
+let srtextCount = 0
+
+/** 供诊断卡读取：GKAI / srtext 两条兜底通道到底有没有信号 */
+export const getChannelStats = () => ({
+  gkai: gkaiCount,
+  srtext: srtextCount,
+  gkaiRecent: gkaiRecent.slice(-3),
+})
+
+/**
+ * 【v96】GKAI 只采集不执行。
+ * 记录仪实证这条通道在瑶光上存在，但 setAsr 可能是逐字帧——直接执行会让
+ * 一句话触发多次搜索。v96 先把原文摆到诊断卡上，看清是不是整句再决定落地。
+ */
+const handleGkai = (text: string) => {
+  gkaiCount++
+  const item = text.length > 80 ? `${text.slice(0, 80)}…` : text
+  gkaiRecent.push(item)
+  if (gkaiRecent.length > 10) gkaiRecent.shift()
+}
+
+/**
+ * 【v96】srResult 纯文本兜底（车机助手实证：匹配人类可读整行比解 JSON 抗 ROM 改动）。
+ * 只有结构化 20051 完全没到（JSON 字段改名 / 整包格式变化）时才会真正执行；
+ * 20051 正常时它已被跨通道 1500ms 窗口拦掉。
+ */
+const handleSrText = (text: string) => {
+  const sentence = text.trim()
+  if (!sentence) return
+  srtextCount++
+  if (settingState.setting['common.voiceControlCar']) {
+    const action = parseControl(sentence)
+    if (action) {
+      if (!tryConsume(sentence, 'srtext')) return
+      executeControl(action)
+      return
+    }
+  }
+  if (!settingState.setting['common.voiceSearchCar']) return
+  const parsed = parseSentence(sentence)
+  if (!parsed) return
+  if (!tryConsume(sentence, 'srtext')) return
+  if (!parsed.query) {
+    handleEmptyQuery()
+    return
+  }
+  void searchAndPlay(parsed)
 }
 
 const handleSr20055 = (sentence: string) => {
@@ -351,14 +435,14 @@ const handleSr20055 = (sentence: string) => {
   if (settingState.setting['common.voiceControlCar']) {
     const action = parseControl(sentence)
     if (action) {
-      if (!tryConsume(sentence)) return
+      if (!tryConsume(sentence, 'sr20055')) return
       executeControl(action)
       return
     }
   }
   const parsed = parseSentence(sentence)
   if (!parsed) return
-  if (!tryConsume(sentence)) return
+  if (!tryConsume(sentence, 'sr20055')) return
   if (!parsed.query) {
     // 空查询："播放"(续播)/"放点音乐"(漫游)
     handleEmptyQuery()
@@ -407,7 +491,7 @@ const handleSr20051 = (text: string, intentJson?: string) => {
     }
     if (!action) return
     // text 为 normal_text（用户原话），与 20055 同句同 key，防抖天然合并
-    if (!tryConsume(text)) return
+    if (!tryConsume(text, 'sr20051')) return
     executeControl(action)
     return
   }
@@ -418,13 +502,13 @@ const handleSr20051 = (text: string, intentJson?: string) => {
   const controlAction = operation == 'PLAY' ? null : OPERATION_CONTROL_MAP[String(operation).toUpperCase()]
   if (controlAction) {
     if (!settingState.setting['common.voiceControlCar']) return
-    if (!tryConsume(text)) return
+    if (!tryConsume(text, 'sr20051')) return
     executeControl(controlAction)
     return
   }
   if (operation != 'PLAY') return
   if (!settingState.setting['common.voiceSearchCar']) return
-  if (!tryConsume(text)) return
+  if (!tryConsume(text, 'sr20051')) return
 
   // 20051 与 20055 语义槽位兜底：intent.text 即用户原话
   const parsed = parseSentence(text)
@@ -468,6 +552,44 @@ export const getVoiceReceiveStats = () => ({
   lastReceivedAgo: lastReceivedMs ? Date.now() - lastReceivedMs : -1,
 })
 
+/** 【v96】队列补发游标：只记录"已处理到哪一条"。进程被杀时原生队列本身也没了，所以不必落盘 */
+let lastSeq = 0
+let lastDrainMs = 0
+
+/** 【v96】统一投递入口：广播与队列补发共用，避免两条路径的处理逻辑漂移 */
+const dispatchIntent = (type: string, text: string, intent?: string) => {
+  switch (type) {
+    case 'sr20055': handleSr20055(text); break
+    case 'sr20051': handleSr20051(text, intent); break
+    case 'mvw': handleMvwKeyword(text); break
+    // GKAI 只采集不执行，见 handleGkai
+    case 'gkai': handleGkai(text); break
+    case 'srtext': handleSrText(text); break
+    case 'lxdiag': toast(global.i18n.t('voice_e2e_ok')); break
+    case 'lxqueue': toast(global.i18n.t('voice_rt_queue_ok')); break
+  }
+}
+
+/**
+ * 【v96】拉一次原生队列补发：服务先于 RN 起来（开机自启）或接收器短暂失效时，
+ * 广播没人收，靠这里把 seq > lastSeq 的指令补回来。3 秒内最多拉一次。
+ */
+const drainVoiceQueue = async() => {
+  if (Date.now() - lastDrainMs < 3000) return
+  lastDrainMs = Date.now()
+  try {
+    const dump = await consumeVoiceIntents(lastSeq)
+    // SEQ 归零 = 进程重启过，本地游标失效，重置后只补 120s 内未过期的
+    if (dump.seq < lastSeq) lastSeq = 0
+    for (const e of dump.events) {
+      if (e.seq <= lastSeq) continue
+      dispatchIntent(e.type, e.text, e.intent)
+      lastSeq = e.seq
+    }
+    if (dump.seq > lastSeq) lastSeq = dump.seq
+  } catch {}
+}
+
 const isVoiceEnabled = () =>
   settingState.setting['common.voiceSearchCar'] || settingState.setting['common.voiceControlCar']
 
@@ -484,16 +606,27 @@ export const restartVoiceService = async(): Promise<boolean> => {
 }
 
 /**
- * 【v95】语音看门狗（每 60 秒一次，仅在开关开启时动作）：
- * 1. 服务已被系统杀掉 → 静默拉起（权限还在才拉）；
- * 2. 服务在发广播但界面收不到（原生 forwards 明显多于本地 received）→
- *    接收器丢了，调原生重挂一次（5 分钟内最多一次，避免反复抖动）；
- * 3. 每 5 分钟复检一次 READ_LOGS，掉了就提示一次（不再全程静默）。
+ * 【v96】语音看门狗（每 30 秒一次）：
+ * 1. 开关状态同步到原生标记（开机自启据此决定是否拉起服务）；
+ * 2. 服务已被系统杀掉 → 静默拉起（权限还在才拉）；
+ * 3. 服务在发广播但界面收不到 → 重挂接收器（冷却 60s，v95 是 5 分钟，太慢）；
+ * 4. 每 5 个 tick（约 2.5 分钟）复检 READ_LOGS，掉了提示一次；
+ * 5. 顺带拉一次队列，补发广播漏掉的指令。
  *
- * 这三条对应"语音用一会儿就失效"的三个断点：服务死、接收者丢、权限被 ROM 回收。
+ * 注意：这是**前台兜底**——RN 的 JS timer 在后台会被系统冻结/节流，
+ * 后台的可靠性靠原生心跳与停滞重建，不靠这里。
  */
 const tickWatchdog = async() => {
-  if (!isVoiceEnabled()) return
+  if (!isVoiceEnabled()) {
+    setVoiceEnabledFlag(false)?.catch(() => {})
+    // 用户关了语音就别再让服务常驻（30s 内对齐，比等下次冷启才干净要好）
+    try {
+      const d = await getVoiceDiag()
+      if (d.running) await setVoiceIntentService(false)
+    } catch {}
+    return
+  }
+  setVoiceEnabledFlag(true)?.catch(() => {})
   watchdogTicks++
   try {
     const diag = await getVoiceDiag()
@@ -510,7 +643,7 @@ const tickWatchdog = async() => {
     } else {
       const deltaForward = diag.forwards - forwardBaseline
       const deltaReceived = receivedCount - receiveBaseline
-      if (deltaForward > deltaReceived + 1 && Date.now() - lastRepairMs > 5 * 60 * 1000) {
+      if (deltaForward > deltaReceived + 1 && Date.now() - lastRepairMs > 60 * 1000) {
         lastRepairMs = Date.now()
         const ok = await ensureVoiceIntentReceiver()
         forwardBaseline = diag.forwards
@@ -525,12 +658,13 @@ const tickWatchdog = async() => {
         toast(global.i18n.t('voice_need_grant'))
       }
     }
+    void drainVoiceQueue()
   } catch {}
 }
 
 const startWatchdog = () => {
   if (watchdogTimer) return
-  watchdogTimer = setInterval(() => { void tickWatchdog() }, 60 * 1000)
+  watchdogTimer = setInterval(() => { void tickWatchdog() }, 30 * 1000)
 }
 
 /**
@@ -549,18 +683,20 @@ export const initVoiceIntent = () => {
   onVoiceIntent(params => {
     receivedCount++
     lastReceivedMs = Date.now()
-    if (params.type == 'sr20055') handleSr20055(params.text)
-    else if (params.type == 'sr20051') handleSr20051(params.text, params.intent)
-    // 【v84】免唤醒关键词命中（EMvwSessionLEFT keywword 行）
-    else if (params.type == 'mvw') handleMvwKeyword(params.text)
-    // 【v83】端到端测试指令回执：收到即证明"授权→监听→转发"全链路通
-    else if (params.type == 'lxdiag') toast(global.i18n.t('voice_e2e_ok'))
+    // 【v96】直播也推进游标，避免补发时把已经处理过的指令再来一遍
+    if (params.seq && params.seq > lastSeq) lastSeq = params.seq
+    dispatchIntent(params.type, params.text, params.intent)
   })
+
+  // 【v96】启动即补发一次：开机自启时服务可能已经在广播无人接收的情况下攒了几条
+  void drainVoiceQueue()
 
   // 【v79】服务自愈：回前台静默复检授权并幂等拉起服务（不打扰、不弹窗）
   AppState.addEventListener('change', state => {
     if (state != 'active') return
     if (!isVoiceEnabled()) return
+    // 【v96】回前台优先补发队列（此时接收器可能刚恢复）
+    void drainVoiceQueue()
     void isVoiceLogReadable().then(ok => {
       if (!ok) return
       setVoiceIntentService(true)?.catch(() => {
@@ -570,6 +706,8 @@ export const initVoiceIntent = () => {
   })
 
   if (isVoiceEnabled()) {
+    // 【v96】启动即对齐原生标记，保证开机自启的判断不会因为上次异常退出而漏写
+    setVoiceEnabledFlag(true)?.catch(() => {})
     void isVoiceLogReadable().then(ok => {
       if (!ok) {
         toast(global.i18n.t('voice_need_grant'))

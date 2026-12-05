@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.net.wifi.WifiInfo;
@@ -37,6 +38,9 @@ import java.io.File;
 import java.io.InputStreamReader;
 import java.util.Locale;
 import java.util.Objects;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 public class UtilsModule extends ReactContextBaseJavaModule {
   private final ReactApplicationContext reactContext;
@@ -654,6 +658,72 @@ public class UtilsModule extends ReactContextBaseJavaModule {
     }
   }
 
+  /**
+   * 【v96】拉取队列里 seq > lastSeq 的语音指令——广播之外的第二条投递路径。
+   *
+   * 为什么需要：广播是"发出去就不管"，服务先于 RN 起来（开机自启）或接收器
+   * 短暂失效时，指令会永久消失。队列最多留 32 条 / 120s，JS 挂载或回前台时
+   * 按 seq 拉一次，把漏掉的补回来。seq 单调，天然幂等。
+   */
+  @ReactMethod
+  public void consumeVoiceIntents(double lastSeq, Promise promise) {
+    try {
+      JSONObject raw = VoiceIntentService.drainSince((long) lastSeq);
+      WritableMap map = Arguments.createMap();
+      map.putDouble("seq", raw.optLong("seq"));
+      WritableArray events = Arguments.createArray();
+      JSONArray arr = raw.optJSONArray("events");
+      if (arr != null) {
+        for (int i = 0; i < arr.length(); i++) {
+          JSONObject e = arr.getJSONObject(i);
+          WritableMap em = Arguments.createMap();
+          em.putDouble("seq", e.optLong("seq"));
+          em.putString("type", e.optString("type"));
+          em.putString("text", e.optString("text"));
+          if (e.has("intent")) em.putString("intent", e.optString("intent"));
+          em.putDouble("ts", e.optLong("ts"));
+          events.pushMap(em);
+        }
+      }
+      map.putArray("events", events);
+      promise.resolve(map);
+    } catch (Exception e) {
+      promise.reject("Utils", "consumeVoiceIntents failed", e);
+    }
+  }
+
+  /**
+   * 【v96】切换 logcat buffer：false=main,system（默认，去掉极吵的 events），
+   * true=all（兼容开关，某条 tag 不在 main/system 时用）。
+   * 切换后立即重建读流（restartReader），并落盘供冷启保持。
+   */
+  @ReactMethod
+  public void setVoicePipeMode(boolean all, Promise promise) {
+    try {
+      SharedPreferences sp = reactContext.getSharedPreferences(VoiceIntentService.PREFS, Context.MODE_PRIVATE);
+      sp.edit().putBoolean(VoiceIntentService.KEY_PIPE_ALL, all).apply();
+      VoiceIntentService.applyPipeMode(all);
+      promise.resolve(true);
+    } catch (Exception e) {
+      promise.reject("Utils", "setVoicePipeMode failed", e);
+    }
+  }
+
+  /**
+   * 【v96】写入"语音功能已开启"标记，供开机自启判断是否拉起服务。
+   * 默认 false：没开过语音的机器不该被前台服务常驻。JS 在开关变化时调用。
+   */
+  @ReactMethod
+  public void setVoiceEnabledFlag(boolean enabled, Promise promise) {
+    try {
+      SharedPreferences sp = reactContext.getSharedPreferences(VoiceIntentService.PREFS, Context.MODE_PRIVATE);
+      sp.edit().putBoolean(VoiceIntentService.KEY_ENABLED, enabled).apply();
+      promise.resolve(true);
+    } catch (Exception e) {
+      promise.reject("Utils", "setVoiceEnabledFlag failed", e);
+    }
+  }
+
   /** 距今毫秒数；从未发生过返回 -1（JS 侧显示"无记录"） */
   private double agoMs(long ts) {
     if (ts <= 0) return -1;
@@ -685,6 +755,17 @@ public class UtilsModule extends ReactContextBaseJavaModule {
       map.putString("lastHitType", VoiceIntentService.Diag.lastHitType);
       map.putString("lastHitText", VoiceIntentService.Diag.lastHitText);
       map.putString("lastRawLine", VoiceIntentService.Diag.lastRawLine);
+      // 【v96】分通道计数 + 队列 + buffer 模式 + 拼写 + 开机自检
+      map.putDouble("lastVoiceLineAgo", agoMs(VoiceIntentService.Diag.lastVoiceLineMs));
+      map.putInt("cSr20055", VoiceIntentService.Diag.cSr20055);
+      map.putInt("cSr20051", VoiceIntentService.Diag.cSr20051);
+      map.putInt("cMvw", VoiceIntentService.Diag.cMvw);
+      map.putInt("cGkai", VoiceIntentService.Diag.cGkai);
+      map.putInt("cSrtext", VoiceIntentService.Diag.cSrtext);
+      map.putInt("pending", VoiceIntentService.pendingCount());
+      map.putString("pipeMode", VoiceIntentService.Diag.pipeMode);
+      map.putString("keywordSpelling", VoiceIntentService.Diag.keywordSpelling);
+      map.putDouble("bootReceivedAgo", agoMs(VoiceIntentService.Diag.bootReceivedMs));
       WritableArray recent = Arguments.createArray();
       for (String entry : VoiceIntentService.Diag.recentEntries()) recent.pushString(entry);
       map.putArray("recent", recent);

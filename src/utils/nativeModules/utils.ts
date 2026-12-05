@@ -168,6 +168,22 @@ export interface VoiceRuntimeDiag {
   lastHitText: string
   lastRawLine: string
   recent: string[]
+  /** 【v96】最近一次"真语音行"距今（不含心跳），用于区分管道活着与引擎在说话 */
+  lastVoiceLineAgo: number
+  /** 【v96】分通道命中计数 */
+  cSr20055: number
+  cSr20051: number
+  cMvw: number
+  cGkai: number
+  cSrtext: number
+  /** 【v96】队列里还能补发的条数 */
+  pending: number
+  /** 【v96】当前 logcat buffer：main,system / all */
+  pipeMode: string
+  /** 【v96】EMvwSessionLEFT 实际拼写：keywword / keyword */
+  keywordSpelling: string
+  /** 【v96】最近一次收到开机广播距今（-1 = 从未收到，说明 ROM 拦了自启） */
+  bootReceivedAgo: number
 }
 export const getVoiceDiag = UtilsModule.getVoiceDiag as () => Promise<VoiceRuntimeDiag>
 
@@ -188,11 +204,40 @@ export const probeVoiceLogs = UtilsModule.probeVoiceLogs as () => Promise<VoiceL
 export const ensureVoiceIntentReceiver = UtilsModule.ensureVoiceIntentReceiver as () => Promise<boolean>
 
 export interface VoiceIntentParams {
-  type: 'sr20055' | 'sr20051' | 'mvw' | 'lxdiag'
+  type: 'sr20055' | 'sr20051' | 'mvw' | 'gkai' | 'srtext' | 'lxdiag' | 'lxqueue'
   text: string
   /** 20051 时的 intent JSON 字符串 */
   intent?: string
+  /** 【v96】原生单调序号，用于队列补发去重 */
+  seq?: number
 }
+
+/** 【v96】队列里的一条指令 */
+export interface VoiceQueuedEvent {
+  seq: number
+  type: string
+  text: string
+  intent?: string
+  ts: number
+}
+
+/** 【v96】队列快照：seq 为原生当前序号（小于本地游标说明进程重启过） */
+export interface VoiceQueueDump {
+  seq: number
+  events: VoiceQueuedEvent[]
+}
+
+/** 【v96】拉取 seq > lastSeq 的队列指令（广播之外的第二条投递路径） */
+export const consumeVoiceIntents = (lastSeq: number) =>
+  UtilsModule.consumeVoiceIntents(lastSeq) as Promise<VoiceQueueDump>
+
+/** 【v96】切换 logcat buffer：false=main,system（默认）true=all（兼容模式） */
+export const setVoicePipeMode = (all: boolean) =>
+  UtilsModule.setVoicePipeMode(all) as Promise<boolean>
+
+/** 【v96】写入"语音已开启"标记，供开机自启判断 */
+export const setVoiceEnabledFlag = (enabled: boolean) =>
+  UtilsModule.setVoiceEnabledFlag(enabled) as Promise<boolean>
 
 export const onVoiceIntent = (handler: (params: VoiceIntentParams) => void): (() => void) => {
   // eslint-disable-next-line @typescript-eslint/no-unsafe-argument

@@ -20,6 +20,8 @@
     <uses-permission android:name="android.permission.READ_LOGS"
       tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- 【v96】开机自启：冷启后拉起语音服务（START_STICKY 不管断电冷启） -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
       android:name=".MainApplication"
@@ -110,6 +112,19 @@
       <service
         android:name=".utils.VoiceIntentService"
         android:exported="false" />
+
+      <!-- 【v96】开机自启接收器：BOOT_COMPLETED + 车机快启 QUICKBOOT_POWERON。
+           启动前读原生标记 voice_enabled，未开过语音功能则不启动；失败静默 -->
+      <receiver
+        android:name=".utils.VoiceBootReceiver"
+        android:enabled="true"
+        android:exported="true">
+        <intent-filter>
+          <action android:name="android.intent.action.BOOT_COMPLETED" />
+          <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+          <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+        </intent-filter>
+      </receiver>
 
       <!-- Define a FileProvider for API24+ -->
       <!-- note this is the authority name used by other modules like rn-fetch-blob, easy to have conflicts -->
