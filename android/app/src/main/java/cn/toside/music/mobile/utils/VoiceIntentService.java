@@ -29,6 +29,9 @@ import androidx.core.app.NotificationCompat;
  */
 public class VoiceIntentService extends Service {
   private static final String TAG = "VoiceIntent";
+  // 【v94】这里刻意保留旧包名 "cn.toside.music.mobile.VOICE_INTENT"，不要跟着 applicationId 改。
+  // 它是应用内部的广播标识：全仓只有此处定义 + 下方 sendIntent 发送，接收端也走 setPackage(getPackageName())
+  // 限定在本应用内，与包名是否一致不影响功能。一旦只改这里而漏掉某个动态注册点，语音广播链会断。
   public static final String ACTION_INTENT = "cn.toside.music.mobile.VOICE_INTENT";
   private static final String CHANNEL_ID = "voice_intent_channel";
   private static final int NOTIFY_ID = 72;

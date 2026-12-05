@@ -102,7 +102,10 @@ export const storageDataPrefixOld = {
   notificationTipEnable: '@notification_tip_enable',
 } as const
 
-export const APP_PROVIDER_NAME = 'cn.toside.music.mobile.provider'
+// 【v94】随 applicationId 改为 cn.toside.music.carmode。
+// manifest 里是 ${applicationId}.provider 会自动跟随，但这里必须手动同步：
+// 漏改会导致 FileProvider.getUriForFile 抛异常 → 点「更新」毫无反应（v92 同型静默失败）。
+export const APP_PROVIDER_NAME = 'cn.toside.music.carmode.provider'
 
 
 // 【v33】驾驶页不再占用导航栏图标：点击左上角 logo 进入驾驶页。

@@ -97,6 +97,9 @@ export const downloadNewVersion = async(versionCode, onDownload = noop) => {
   // 【v92】一版一 tag：URL 随 versionCode 变化，彻底绕开固定 URL 的 CDN 缓存串版。
   // 旧方案固定 car-latest + 固定文件名，车机网络缓存了上一版文件，导致「提示新版本、装回旧包」。
   const url = `https://github.com/${CAR_REPO}/releases/download/car-v${versionCode}/lx-music-car-${abi}.apk`
+  // 【v94】留下诊断日志：v93 出现「提示更新却装不上」，根源是下载到了 versionCode 偏低的 universal 包，
+  // 而当时没有任何地方能看出下的是哪个包。以后看这一行即可判断是否走错 ABI。
+  console.log(`[update] versionCode=${versionCode} abi=${abi} url=${url}`)
 
   if (downloadJobId) {
     stopDownload(downloadJobId)
@@ -126,6 +129,7 @@ export const downloadNewVersion = async(versionCode, onDownload = noop) => {
     if (res.statusCode != 200 || !(res.bytesWritten > 0)) {
       throw new Error(`download failed: status=${res.statusCode} bytes=${res.bytesWritten}`)
     }
+    console.log(`[update] downloaded abi=${abi} status=${res.statusCode} bytes=${res.bytesWritten}`)
   } catch (err) {
     try {
       if (await existsFile(APK_SAVE_PATH)) await unlink(APK_SAVE_PATH)

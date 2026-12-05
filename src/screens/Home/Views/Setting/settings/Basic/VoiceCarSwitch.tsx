@@ -19,8 +19,10 @@ import Text from '@/components/common/Text'
  * - 主命令 pm grant：adb 工具执行；
  * - 验证命令 dumpsys：可选诊断，granted=true 即授权已写入。
  */
-export const GRANT_CMD_PM = 'adb shell pm grant cn.toside.music.mobile android.permission.READ_LOGS'
-export const VERIFY_CMD = 'adb shell dumpsys package cn.toside.music.mobile | grep READ_LOGS'
+// 【v94】包名改为 cn.toside.music.carmode：权限按包名授予，旧命令对新包无效。
+// 老用户换到共存版后必须用新命令重新授权一次（授权不随包名继承）。
+export const GRANT_CMD_PM = 'adb shell pm grant cn.toside.music.carmode android.permission.READ_LOGS'
+export const VERIFY_CMD = 'adb shell dumpsys package cn.toside.music.carmode | grep READ_LOGS'
 
 /**
  * 【v73】星途语音开关（共享组件）：
