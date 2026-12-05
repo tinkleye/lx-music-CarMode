@@ -242,13 +242,16 @@ public class VoiceIntentService extends Service {
         channel.setLockscreenVisibility(Notification.VISIBILITY_SECRET);
       }
       nm.createNotificationChannel(channel);
-      notification = new Notification.Builder(this, channelId)
+      // 注意：Notification.Builder.setSilent 是 @hide，编译报 cannot find symbol；
+      // 统一用 NotificationCompat.Builder（setSilent 是公开 API），两个分支只差 channelId
+      notification = new NotificationCompat.Builder(this, channelId)
         .setContentTitle(title)
         .setSmallIcon(android.R.drawable.ic_btn_speak_now)
         .setOngoing(true)
         .setOnlyAlertOnce(true)
         .setShowWhen(false)
         .setSilent(true)
+        .setPriority(NotificationCompat.PRIORITY_MIN)
         .build();
     } else {
       notification = new NotificationCompat.Builder(this)
