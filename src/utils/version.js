@@ -2,7 +2,7 @@ import { httpGet } from '@/utils/request'
 import { downloadFile, stopDownload, temporaryDirectoryPath, existsFile, unlink } from '@/utils/fs'
 import { getSupportedAbis, installApk, getApkVersionCode } from '@/utils/nativeModules/utils'
 import { APP_PROVIDER_NAME, APP_PACKAGE_NAME } from '@/config/constant'
-import { version as appBaseVersion } from '../../../package.json'
+import { version as appBaseVersion } from '../../package.json'
 
 const abis = [
   'arm64-v8a',
