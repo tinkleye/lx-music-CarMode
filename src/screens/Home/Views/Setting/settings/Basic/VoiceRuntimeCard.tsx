@@ -43,7 +43,7 @@ const carMode = isCarModeEnabled()
 export default memo(() => {
   const t = useI18n()
   const theme = useTheme()
-  const { height: winH } = useWindowDimensions()
+  const { width: winW, height: winH } = useWindowDimensions()
   const dialogRef = useRef<DialogType>(null)
   const [visible, setVisible] = useState(false)
   const [diag, setDiag] = useState<VoiceRuntimeDiag | null>(null)
@@ -166,6 +166,7 @@ export default memo(() => {
       : `[${diag.lastHitType}] ${diag.lastHitText} · ${fmtAgo(diag.lastHitAgo)}`
 
   // 【v96】分通道命中：判断"没有反应"到底断在哪条通道上
+  // 【v98】数字本身看不出含义，补一行注解解释两个"恒为 0/看着像语音"的通道
   const ch = getChannelStats()
   const channelsText = diag == null
     ? loading
@@ -176,6 +177,13 @@ export default memo(() => {
       d: String(diag.cGkai),
       e: String(diag.cSrtext),
     })
+  const chNotes: string[] = []
+  if (diag != null) {
+    if (diag.cMvw > 0) chNotes.push(t('voice_rt_ch_note_mvw'))
+    if (diag.cGkai === 0) chNotes.push(t('voice_rt_ch_note_gkai'))
+    if (diag.cSrtext === 0) chNotes.push(t('voice_rt_ch_note_text'))
+  }
+  const chNote = chNotes.join('；')
   const lastVoiceText = diag == null ? loading : fmtAgo(diag.lastVoiceLineAgo)
   const queueText = diag == null ? loading : t('voice_rt_queue_val', { n: String(diag.pending) })
   const pipeText = diag == null ? loading : diag.pipeMode
@@ -226,6 +234,12 @@ export default memo(() => {
   // 弹窗必须给显式像素高度，内部 ScrollView 的 flexGrow/flexShrink 才有确定的剩余空间可分配。
   const dialogHeight = Math.round(winH * (carMode ? 0.72 : 0.66))
 
+  // 【v98】宽度也必须显式给定。Dialog 默认只有 minWidth 60% / maxWidth 90%，
+  // 宽度由内容撑——弹窗里有「最近日志原文」这种不定长文本，加上 3 秒自动刷新，
+  // 每次重测都会把宽度改一次，表现为"弹窗一会宽一会窄"。
+  // 车机横屏取 0.68（实测内容自适应落在 61%~65%），竖屏手机取 0.9（≈maxWidth 上限）。
+  const dialogWidth = Math.round(Math.min(winW * (carMode ? 0.68 : 0.9), carMode ? 1280 : 560))
+
   return (
     <SubTitle title={t('setting_basic_voice_diag_title')}>
       <View style={styles.summaryRow}>
@@ -240,6 +254,7 @@ export default memo(() => {
                 bgHide={false}
                 fullHeight={carMode}
                 height={dialogHeight}
+                width={dialogWidth}
                 title={t('setting_basic_voice_diag_title')}
                 onHide={handleHide}
               >
@@ -250,6 +265,7 @@ export default memo(() => {
                   {renderRow(t('voice_rt_pipe'), pipeText)}
                   {renderRow(t('voice_rt_count'), countText)}
                   {renderRow(t('voice_rt_channels'), channelsText)}
+                  {chNote !== '' ? <Text style={styles.note} size={12} color={theme['c-500']}>{chNote}</Text> : null}
                   {renderRow(t('voice_rt_last_voice'), lastVoiceText)}
                   {renderRow(t('voice_rt_received'), recvText)}
                   {renderRow(t('voice_rt_queue'), queueText)}
@@ -344,6 +360,12 @@ const styles = createStyle({
   },
   label: {
     width: 96,
+  },
+  // 【v98】通道命中下方的注解小字：解释"免唤醒数字其实是界面遍历""GKAI 本机没有"
+  note: {
+    marginTop: 4,
+    marginLeft: 96,
+    lineHeight: 17,
   },
   val: {
     flex: 1,

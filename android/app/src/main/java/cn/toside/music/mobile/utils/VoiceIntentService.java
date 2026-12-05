@@ -323,7 +323,12 @@ public class VoiceIntentService extends Service {
           Diag.pipeMode = buffers;
           proc = Runtime.getRuntime().exec(new String[]{
             "logcat", "-T", "1", "-v", "brief", "-b", buffers,
-            "SrSolution:V", "EMvwSession:I", "EMvwSessionLEFT:V", "SrEngine:V", "GKAI:V",
+            // 【v98】SrSolutiontucao11 是 srResult 整行的真实 tag（`srResult = 原话`）。
+            // logcat 的 tag 过滤是精确匹配，`SrSolution:V` 放不过它——v72~v97 的
+            // 「文本兜底」通道因此一条都没读到（诊断里恒为 0）。加这一项后，
+            // 每条指令都有一条人类可读整行，与车机助手走的是同一条路。
+            "SrSolution:V", "SrSolutiontucao11:V", "EMvwSession:I", "EMvwSessionLEFT:V",
+            "SrEngine:V", "GKAI:V",
             "LXVoiceTest:V", "LXQueue:V", HEARTBEAT_TAG + ":V", "*:S"
           });
           logcatProcess = proc;

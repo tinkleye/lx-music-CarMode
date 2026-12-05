@@ -46,11 +46,15 @@ let lastProcessed: { key: string, ts: number } | null = null
  * 【v96】两层去重：
  * - 跨通道同源 1500ms：同一句话会分别从 20055（本地终帧）、20051（云端语义）、
  *   gkai、srtext 到达，文本可能带标点差异 → 归一化后只执行一次；
- * - 同通道重说 300ms：人的语速再快也不会有 300ms 内重复整句，这个窗口只拦
+ * - 同通道重说 600ms：人的语速再快也不会有 600ms 内重复整句，这个窗口只拦
  *   "同一通道重复投递"，不会吞掉用户连说的两遍"下一首"。
+ *
+ * 【v98】同通道 300ms→600ms：20055 对同一句会发两个 ls=true 终帧（pgs 纠错
+ * 重发，实测 13:12:33.781 与 33.933，间隔 152ms），300ms 是边缘值，放宽到
+ * 600ms 后仍有 2 倍余量，且远低于人连说两遍的最短间隔。
  */
 const DEDUPE_MS = 1500
-const DEDUPE_SAME_CHANNEL_MS = 300
+const DEDUPE_SAME_CHANNEL_MS = 600
 const CLOUD_TTL_MS = 5000
 
 type VoiceSource = 'sr20055' | 'sr20051' | 'mvw' | 'gkai' | 'srtext'
@@ -382,11 +386,25 @@ const handleMvwKeyword = (word: string) => {
 const gkaiRecent: string[] = []
 let gkaiCount = 0
 let srtextCount = 0
+/** 【v98】srtext 因"结构化通道已经处理过这句"而让位丢弃的次数（只用于诊断） */
+let srtextYieldCount = 0
+
+/**
+ * 【v98】结构化通道（20055/20051）最近一次真正派发的时间。
+ * `srResult = 原话` 这条纯文本兜底的定位是「结构化全挂时的备胎」，不是第二条
+ * 主链路。它和 20055/20051 是同一句话的不同副本，但**文本可能不一致**
+ * （"播放周杰伦的青花瓷" vs "播放周杰伦青花瓷"），光靠 tryConsume 的文本 key
+ * 拦不住——那种情况下会连搜两次、连播两首。
+ * 所以给它一道"让位闸"：结构化通道 2.5 秒内有过命中，就只计数不执行。
+ */
+let lastStructuredMs = 0
+const SR_TEXT_YIELD_MS = 2500
 
 /** 供诊断卡读取：GKAI / srtext 两条兜底通道到底有没有信号 */
 export const getChannelStats = () => ({
   gkai: gkaiCount,
   srtext: srtextCount,
+  srtextYield: srtextYieldCount,
   gkaiRecent: gkaiRecent.slice(-3),
 })
 
@@ -404,13 +422,29 @@ const handleGkai = (text: string) => {
 
 /**
  * 【v96】srResult 纯文本兜底（车机助手实证：匹配人类可读整行比解 JSON 抗 ROM 改动）。
- * 只有结构化 20051 完全没到（JSON 字段改名 / 整包格式变化）时才会真正执行；
- * 20051 正常时它已被跨通道 1500ms 窗口拦掉。
+ *
+ * 【v98】v97 之前这条通道其实一条都没读到——原生 logcat 的 tag 白名单里只有
+ * `SrSolution:V`，而真实 tag 是 `SrSolutiontucao11`（精确匹配不放行）。补上白名单
+ * 后它会真正工作，所以必须加两层让位，避免它抢了主链路的活：
+ *
+ * 1. 2.5 秒内结构化通道有过命中 → 这句已经被处理过，只计数不执行；
+ * 2. 结构化通道"活着"（最近 60 秒有输出）时，srtext 只接控制类指令，不接搜索。
+ *    因为 srResult 只有原话，没有 20051 的云端推荐（lastCloudSong），抢跑会降低
+ *    选歌质量；而控制类（下一首/暂停）无参数，谁先执行都一样，且有文本去重兜底。
+ * 3. 结构化通道 60 秒内一条都不出（ROM 改了 JSON 格式）→ srtext 全接管，这才是
+ *    它存在的意义。
  */
+const STRUCTURED_ALIVE_MS = 60000
 const handleSrText = (text: string) => {
   const sentence = text.trim()
   if (!sentence) return
   srtextCount++
+  const sinceStructured = Date.now() - lastStructuredMs
+  if (sinceStructured < SR_TEXT_YIELD_MS) {
+    srtextYieldCount++
+    return
+  }
+  const structuredAlive = sinceStructured < STRUCTURED_ALIVE_MS
   if (settingState.setting['common.voiceControlCar']) {
     const action = parseControl(sentence)
     if (action) {
@@ -419,6 +453,7 @@ const handleSrText = (text: string) => {
       return
     }
   }
+  if (structuredAlive) return
   if (!settingState.setting['common.voiceSearchCar']) return
   const parsed = parseSentence(sentence)
   if (!parsed) return
@@ -558,6 +593,9 @@ let lastDrainMs = 0
 
 /** 【v96】统一投递入口：广播与队列补发共用，避免两条路径的处理逻辑漂移 */
 const dispatchIntent = (type: string, text: string, intent?: string) => {
+  // 【v98】结构化通道只要到货就算"活着"（哪怕这句被去重拦掉），
+  // srtext 的让位闸用它判断"要不要让路"
+  if (type == 'sr20055' || type == 'sr20051') lastStructuredMs = Date.now()
   switch (type) {
     case 'sr20055': handleSr20055(text); break
     case 'sr20051': handleSr20051(text, intent); break
@@ -573,7 +611,15 @@ const dispatchIntent = (type: string, text: string, intent?: string) => {
 /**
  * 【v96】拉一次原生队列补发：服务先于 RN 起来（开机自启）或接收器短暂失效时，
  * 广播没人收，靠这里把 seq > lastSeq 的指令补回来。3 秒内最多拉一次。
+ *
+ * 【v98】两处收紧：
+ * - 补发只补"刚漏掉的"：条目自带 ts，超过 20 秒的一律只推进游标不派发。
+ *   开机自启时服务先起、RN 约 5~10 秒挂载，20 秒覆盖得住；而一分钟前说的
+ *   "下一首"再执行一定是错的（也正是 v97 双切的另一半来源）。
+ * - 广播路径现在会带回 seq（见 UtilsModule），lastSeq 因此能正常推进，
+ *   不会再每次都把整段历史重放一遍。
  */
+const REPLAY_FRESH_MS = 20000
 const drainVoiceQueue = async() => {
   if (Date.now() - lastDrainMs < 3000) return
   lastDrainMs = Date.now()
@@ -581,10 +627,13 @@ const drainVoiceQueue = async() => {
     const dump = await consumeVoiceIntents(lastSeq)
     // SEQ 归零 = 进程重启过，本地游标失效，重置后只补 120s 内未过期的
     if (dump.seq < lastSeq) lastSeq = 0
+    const now = Date.now()
     for (const e of dump.events) {
       if (e.seq <= lastSeq) continue
-      dispatchIntent(e.type, e.text, e.intent)
       lastSeq = e.seq
+      // 过期条目只推进游标，不执行
+      if (e.ts > 0 && now - e.ts > REPLAY_FRESH_MS) continue
+      dispatchIntent(e.type, e.text, e.intent)
     }
     if (dump.seq > lastSeq) lastSeq = dump.seq
   } catch {}
@@ -683,8 +732,16 @@ export const initVoiceIntent = () => {
   onVoiceIntent(params => {
     receivedCount++
     lastReceivedMs = Date.now()
-    // 【v96】直播也推进游标，避免补发时把已经处理过的指令再来一遍
-    if (params.seq && params.seq > lastSeq) lastSeq = params.seq
+    // 【v98】广播与补发共用同一个游标，靠原生 seq 双向去重：
+    // - 补发先执行过（seq <= lastSeq）→ 后到的广播副本直接丢弃；
+    // - 广播先到 → 推进游标，随后返回的补发结果被 e.seq <= lastSeq 跳过。
+    // v97 在这里只做了"推进"没做"丢弃"，且原生广播压根没带 seq（UtilsModule 漏传），
+    // 于是游标永远不往前走，watchdog 每 30 秒重放一次历史指令 = 一次语音切两首。
+    const seq = typeof params.seq === 'number' ? params.seq : 0
+    if (seq > 0) {
+      if (seq <= lastSeq) return
+      lastSeq = seq
+    }
     dispatchIntent(params.type, params.text, params.intent)
   })
 

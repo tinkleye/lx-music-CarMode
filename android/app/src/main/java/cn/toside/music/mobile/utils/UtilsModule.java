@@ -126,6 +126,11 @@ public class UtilsModule extends ReactContextBaseJavaModule {
         params.putString("type", intent.getStringExtra("type"));
         params.putString("text", intent.getStringExtra("text"));
         params.putString("intent", intent.getStringExtra("intent"));
+        // 【v98】必须把原生单调序号带回 JS：队列补发靠它判断"这条是不是已经执行过"。
+        // v96 漏了这一行，导致 JS 的 lastSeq 永远停在初值，watchdog 每次 drain
+        // 都把 120 秒内已执行过的指令整批重放一遍——表现为"说一次下一首切两首"。
+        long seq = intent.getLongExtra("seq", 0);
+        if (seq > 0) params.putDouble("seq", (double) seq);
         try {
           utilsEvent.sendEvent(utilsEvent.VOICE_INTENT, params);
         } catch (Exception e) {
