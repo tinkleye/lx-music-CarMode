@@ -83,8 +83,10 @@ const defaultSetting: LX.AppSetting = {
   'list.isShowInterval': true,
   'list.isSaveScrollLocation': true,
   'list.addMusicLocationType': 'top',
-  // 【v42】打开歌单时自动起播：off / first / random（车机模式运行时按"随机"兜底）
-  'list.isAutoPlayOnOpen': 'off',
+  // 【v42】打开歌单时自动起播：off / first / random
+  // 【v93】新装默认从第一首开始；同时取消「车机模式下 off 兜底成 random」，
+  // 让用户主动选「关闭」就是真的不自动播（语义一致，不再悄悄改用户选择）
+  'list.isAutoPlayOnOpen': 'first',
 
   'download.fileName': '歌名 - 歌手',
   // 【v43】下载目录（空=自动）/ 默认音质（空=跟随播放音质）/ 内嵌标签 / 附加文件

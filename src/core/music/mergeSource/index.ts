@@ -62,9 +62,44 @@ const withTimeout = async<T>(promise: Promise<T>, timeoutMs: number): Promise<T>
   })
 }
 
-const getTestSongs = async(): Promise<LX.Music.MusicInfo[]> => {
+/** 探测用的最小歌曲信息：跨平台搜索只用「歌名 + 歌手」，不依赖原平台 id */
+interface ProbeSong {
+  name: string
+  singer?: string
+}
+
+const ONLINE_SOURCES = ['kw', 'kg', 'tx', 'wy', 'mg']
+
+/**
+ * 【v93】内置兜底测试歌：默认列表连一首有歌名的歌都没有时（全新安装），
+ * 用这 5 首去各平台搜候选，保证「合并优质源」在新装/零在线歌环境下也能跑出结果。
+ * 只用于探测取址速度，不进入任何播放链路。
+ */
+const FALLBACK_TEST_SONGS: ProbeSong[] = [
+  { name: '晴天', singer: '周杰伦' },
+  { name: '光年之外', singer: '邓紫棋' },
+  { name: '温柔', singer: '五月天' },
+  { name: '十年', singer: '陈奕迅' },
+  { name: '吻别', singer: '张学友' },
+]
+
+/**
+ * 【v93】v75 起的测试歌只从默认列表挑「在线平台的歌」，导致新装、或只导入了本地音源
+ * 的用户必然抛 no_songs → 卡片显示"合并探测失败"。但下面跨平台搜索只用歌名+歌手，
+ * 原平台 id 根本不参与，所以这个限制是多余的。改为三层降级：
+ *   ① 默认列表里的在线歌（最优，歌名/歌手最规范）
+ *   ② 默认列表里任意有歌名的歌（本地/收藏皆可，歌手可为空）
+ *   ③ 内置兜底测试歌
+ */
+const getTestSongs = async(): Promise<ProbeSong[]> => {
   const musics = await getListMusics(LIST_IDS.DEFAULT)
-  return musics.filter(m => !('progress' in m) && ['kw', 'kg', 'tx', 'wy', 'mg'].includes((m as LX.Music.MusicInfoOnline).source)).slice(0, TEST_SONG_COUNT) as LX.Music.MusicInfo[]
+  // 带 progress 的是正在下载的半成品，跳过
+  const usable = musics.filter(m => !('progress' in m) && typeof m.name == 'string' && m.name.trim()) as LX.Music.MusicInfo[]
+  const online = usable.filter(m => ONLINE_SOURCES.includes(m.source)).slice(0, TEST_SONG_COUNT)
+  if (online.length) return online.map(m => ({ name: m.name, singer: m.singer }))
+  const local = usable.slice(0, TEST_SONG_COUNT)
+  if (local.length) return local.map(m => ({ name: m.name, singer: m.singer }))
+  return FALLBACK_TEST_SONGS
 }
 
 /**
@@ -89,7 +124,7 @@ interface PlatformSearchState {
 }
 
 const collectPlatformCandidates = async(
-  songs: LX.Music.MusicInfo[],
+  songs: ProbeSong[],
   onProgress: ProbeProgress,
   t: (key: any, data?: Record<string, any>) => string,
 ): Promise<{ candidates: Record<string, LX.Music.MusicInfoOnline>, searchError: Record<string, boolean> }> => {
@@ -103,7 +138,7 @@ const collectPlatformCandidates = async(
     if (MERGE_PLATFORMS.every(s => states[s].strict)) break
     onProgress?.(t('setting_basic_merge_source_matching', { name: song.name }))
     const fName = filterSongStr(song.name)
-    const fSinger = filterSongStr((song as LX.Music.MusicInfoOnline).singer ?? '')
+    const fSinger = filterSongStr(song.singer ?? '')
 
     await Promise.all(MERGE_PLATFORMS.map(async(source) => {
       const st = states[source]
@@ -171,12 +206,24 @@ export const probeMergeSource = async(onProgress?: ProbeProgress): Promise<Merge
   onProgress?.(t('setting_basic_merge_source_loading'))
   const readyFlags = await Promise.all(apiIds.map(id => ensureUserApiReady(id).catch(() => false)))
   const readyIds = apiIds.filter((_, i) => readyFlags[i])
-  if (!readyIds.length) throw new Error(t('setting_basic_merge_source_no_user_api'))
+  // 【v93】区分「没导入音源」与「音源脚本加载失败」：原来两处共用一句，
+  // 用户看不出该去导入还是该去修脚本
+  if (!readyIds.length) throw new Error(t('setting_basic_merge_source_api_load_fail'))
 
   const songs = await getTestSongs()
   if (!songs.length) throw new Error(t('setting_basic_merge_source_no_songs'))
 
-  const { candidates, searchError } = await collectPlatformCandidates(songs, onProgress!, t)
+  let { candidates, searchError } = await collectPlatformCandidates(songs, onProgress!, t)
+  if (serial != probeSerial) return null
+  // 【v93】首轮四平台全零候选（默认列表只有几首冷门本地歌）→ 用内置测试歌补一轮。
+  // 只在两轮都空时才判失败，避免"只有本地音源"直接判死。
+  if (!Object.keys(candidates).length && songs !== FALLBACK_TEST_SONGS) {
+    onProgress?.(t('setting_basic_merge_source_fallback_probing'))
+    const retry = await collectPlatformCandidates(FALLBACK_TEST_SONGS, onProgress!, t)
+    candidates = retry.candidates
+    searchError = retry.searchError
+    if (serial != probeSerial) return null
+  }
 
   const map: Record<string, string> = {}
   const detail: Record<string, string> = {}

@@ -10,8 +10,10 @@ import { useI18n } from '@/lang'
 import { useVersionDownloadProgressUpdated, useVersionInfo } from '@/store/version/hook'
 import Text from '@/components/common/Text'
 import { showModal } from '@/core/version'
+import { appVersionFull } from '@/config/appVersion'
 
-const currentVer = process.versions.app
+// 【v93】统一显示四段（1.9.4.102），与系统「应用信息」里的 versionName 一致
+const currentVer = appVersionFull
 export default memo(() => {
   const t = useI18n()
   const versionInfo = useVersionInfo()

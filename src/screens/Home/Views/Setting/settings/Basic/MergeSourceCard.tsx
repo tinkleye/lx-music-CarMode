@@ -33,6 +33,9 @@ export default memo(() => {
   const [status, setStatus] = useState(getMergeStatus())
   // 【v75】最近一次探测中无结果平台的原因（平台 → 已 i18n 的原因）
   const [probeDetail, setProbeDetail] = useState<Record<string, string>>({})
+  // 【v93】探测直接抛错的原因：以前被 catch-all 吞成"合并探测失败"，
+  // 用户无从判断是没音源、脚本坏了还是没歌可用
+  const [probeErr, setProbeErr] = useState('')
 
   const refreshStatus = () => {
     setStatus(getMergeStatus())
@@ -41,6 +44,7 @@ export default memo(() => {
   const handleStart = async() => {
     setProbing(true)
     setProgressText('')
+    setProbeErr('')
     try {
       const result = await probeMergeSource(setProgressText)
       if (result == null) return // 已取消
@@ -48,6 +52,8 @@ export default memo(() => {
       setProbeDetail(result.detail)
       toast(t('setting_basic_merge_source_done'))
     } catch (err) {
+      // 【v93】把真实原因留在卡片里（可长按复制），toast 仍用通用文案避免一闪而过
+      setProbeErr(err instanceof Error && err.message ? err.message : t('setting_basic_merge_source_probe_fail'))
       toast(t('setting_basic_merge_source_probe_fail'))
       console.log('merge probe failed:', err)
     } finally {
@@ -113,6 +119,12 @@ export default memo(() => {
               : <Text style={styles.platformRow} size={13}>{t('setting_basic_merge_source_off_status')}</Text>
         }
         {
+          // 【v93】探测直接失败的真实原因（无音源 / 脚本加载失败 / 无歌可探测）
+          probeErr
+            ? <Text selectable style={styles.errRow} size={13}>{t('setting_basic_merge_source_fail_reason')}{probeErr}</Text>
+            : null
+        }
+        {
           probing
             ? (
                 <>
@@ -152,6 +164,10 @@ const styles = createStyle({
   },
   reprobe: {
     lineHeight: 22,
+  },
+  errRow: {
+    marginTop: 4,
+    lineHeight: 20,
   },
   progress: {
     marginTop: 8,

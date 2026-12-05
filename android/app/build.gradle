@@ -114,7 +114,9 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode verCode
-        versionName verName
+        // 【v93】系统「应用信息」里显示 1.9.4.102，与应用内一致。
+        // 注意 package.json 的 version 必须保持三段：内置源签名依赖三段版本名。
+        versionName "${verName}.${verCode}"
     }
 
     splits {

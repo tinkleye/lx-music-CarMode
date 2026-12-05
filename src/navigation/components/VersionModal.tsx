@@ -13,6 +13,7 @@ import { useI18n } from '@/lang'
 import { useVersionDownloadProgressUpdated, useVersionInfo, useVersionInfoIgnoreVersionUpdated } from '@/store/version/hook'
 import ModalContent from './ModalContent'
 import { checkUpdate, downloadUpdate, hideModal, setIgnoreVersion } from '@/core/version'
+import { appVersionFull } from '@/config/appVersion'
 
 const VersionItem = ({ version, desc }: VersionInfo) => {
   return (
@@ -77,8 +78,9 @@ const Content = memo(({ title, newVersionInfo }: {
   )
 })
 
-// 【v92】versionName 恒为 1.9.4，只有 versionCode 能区分版本；一起显示，便于确认车机装的是哪版
-const currentVer = `${process.versions.app}（${process.versions.appCode}）`
+// 【v92】versionName 恒为 1.9.4，只有 versionCode 能区分版本
+// 【v93】改用统一的 appVersionFull（1.9.4.102），与设置页、系统应用信息三处一致
+const currentVer = appVersionFull
 const VersionModal = ({ componentId }: { componentId: string }) => {
   const theme = useTheme()
   const t = useI18n()
