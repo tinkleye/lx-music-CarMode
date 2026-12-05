@@ -1,7 +1,8 @@
 import { httpGet } from '@/utils/request'
 import { downloadFile, stopDownload, temporaryDirectoryPath, existsFile, unlink } from '@/utils/fs'
-import { getSupportedAbis, installApk } from '@/utils/nativeModules/utils'
-import { APP_PROVIDER_NAME } from '@/config/constant'
+import { getSupportedAbis, installApk, getApkVersionCode } from '@/utils/nativeModules/utils'
+import { APP_PROVIDER_NAME, APP_PACKAGE_NAME } from '@/config/constant'
+import { version as appBaseVersion } from '../../../package.json'
 
 const abis = [
   'arm64-v8a',
@@ -10,6 +11,15 @@ const abis = [
   'x86',
   'universal',
 ]
+
+// gradle 里 versionCodes = [armeabi-v7a:1, x86:2, arm64-v8a:3, x86_64:4]，universal 只乘 1000 不加偏移
+const ABI_BITS = {
+  'armeabi-v7a': 1,
+  'x86': 2,
+  'arm64-v8a': 3,
+  'x86_64': 4,
+  'universal': 0,
+}
 
 // 【v89】更新源定向到车机改造版自己的仓库（2026-12-04）：
 // 原 8 个源全部指向上游 lyswhut，上游一发新版就会提示群友下载官方原版（签名不同装不上）。
@@ -24,6 +34,12 @@ const address = [
   [`https://gcore.jsdelivr.net/gh/${CAR_REPO}@master/publish/car-version.json`, 'direct'],
 ]
 
+// 【v97】权威版本号来源：GitHub Releases API。
+// car-version.json 走 CDN，会被缓存成旧版（v96 就是「弹窗说 105、下到 104」的直接土壤）。
+// tag 天然是 car-v{versionCode}，API 返回的 tag 列表不经过前端缓存，且顺带给出资产字节数，
+// 可以拿去校验下载完整性。API 限流/不可达时再退回 JSON（旧路径仍在，只是降级为说明文本）。
+const RELEASE_API = `https://api.github.com/repos/${CAR_REPO}/releases?per_page=10`
+const TAG_RE = /^car-v(\d+)$/
 
 // 【v89】车机网络差：单源 4s 超时、不重试，靠上面的多镜像兜底；
 // 原来是 10s×3 次 = 单源 30s，三个镜像串行最坏 90s，首屏会被拖死。
@@ -56,7 +72,8 @@ const getNpmPkgInfo = async(url) => {
   })
 }
 
-export const getVersionInfo = async(index = 0) => {
+/** 逐个镜像尝试 car-version.json（说明文本 + 历史版本） */
+const getJsonInfo = async(index = 0) => {
   const [url, source] = address[index]
   let promise
   switch (source) {
@@ -71,8 +88,66 @@ export const getVersionInfo = async(index = 0) => {
   return promise.catch(async(err) => {
     index++
     if (index >= address.length) throw err
-    return getVersionInfo(index)
+    return getJsonInfo(index)
   })
+}
+
+/**
+ * 【v97】从 GitHub Releases 列表里取最大的 car-v{code}，同时收集该 release 的资产字节数。
+ * 只用 tag 名做判据，不信任 created_at（补发旧 tag 时 latest 会指错）。
+ */
+const getReleaseInfo = async() => {
+  return request(RELEASE_API).then(list => {
+    if (!Array.isArray(list)) throw new Error('failed')
+    let best = null
+    for (const rel of list) {
+      const m = TAG_RE.exec(rel && rel.tag_name ? rel.tag_name : '')
+      if (!m) continue
+      const code = Number(m[1])
+      if (!Number.isFinite(code)) continue
+      if (!best || code > best.code) best = { code, rel }
+    }
+    if (!best) throw new Error('no car-v tag')
+    const assets = {}
+    for (const asset of best.rel.assets || []) {
+      if (asset && typeof asset.name == 'string' && typeof asset.size == 'number') assets[asset.name] = asset.size
+    }
+    return {
+      code: best.code,
+      assets,
+      desc: typeof best.rel.body == 'string' ? best.rel.body : '',
+    }
+  })
+}
+
+/** 下载时用于校验的资产字节数（键=文件名），由 getVersionInfo 填充；拿不到就是 null */
+let assetSizes = null
+
+export const getVersionInfo = async() => {
+  const [jsonInfo, apiInfo] = await Promise.all([
+    getJsonInfo().catch(() => null),
+    getReleaseInfo().catch(() => null),
+  ])
+  if (!jsonInfo && !apiInfo) throw new Error('failed')
+
+  const jsonCode = jsonInfo && typeof jsonInfo.versionCode == 'number' ? jsonInfo.versionCode : null
+  // 【v97】版本号以 API 为准（它代表「资产真的存在」的那个 tag）；
+  // API 不可达时才退回 JSON 的 versionCode。
+  const remoteCode = apiInfo ? apiInfo.code : jsonCode
+  if (!Number.isFinite(remoteCode)) throw new Error('failed')
+
+  // 展示用版本号：JSON 与权威 code 一致时用 JSON 里人工写的四段号，
+  // 否则自己按本地三段版本名拼（避免显示旧版本的说明却下载新包）。
+  const version = jsonCode === remoteCode && jsonInfo.version
+    ? jsonInfo.version
+    : `${appBaseVersion}.${remoteCode}`
+  const desc = jsonCode === remoteCode && jsonInfo.desc
+    ? jsonInfo.desc
+    : (apiInfo && apiInfo.desc ? apiInfo.desc : '')
+  const history = jsonInfo && Array.isArray(jsonInfo.history) ? jsonInfo.history : []
+
+  assetSizes = apiInfo ? apiInfo.assets : null
+  return { version, versionCode: remoteCode, desc, history }
 }
 
 const getTargetAbi = async() => {
@@ -91,6 +166,22 @@ const noop = (total, download) => {}
 // 【v92】固定落盘路径：不再放模块变量，app 重启后 updateApp 也能找到文件
 const APK_SAVE_PATH = temporaryDirectoryPath + '/lx-music-car.apk'
 
+/**
+ * 【v97】下载失败时给用户看的证据串。
+ * 只写结论不写证据，就无法区分「网络没下到」「下到了别的东西」「下的是旧包」——
+ * v96 那次「提示 105、装成 104」就卡在这里，只能靠事后猜。
+ */
+const buildDetail = ({ expectedCode, actualCode, bytesWritten, expectedSize, extra }) => {
+  const lines = []
+  if (expectedCode != null) lines.push(`期望 versionCode: ${expectedCode}`)
+  if (actualCode != null) lines.push(`实际 versionCode: ${actualCode}`)
+  if (bytesWritten != null) {
+    lines.push(`下载字节数: ${bytesWritten}${expectedSize != null ? ` / ${expectedSize}` : ''}`)
+  }
+  if (extra) lines.push(extra)
+  return lines.join('\n')
+}
+
 export const downloadNewVersion = async(versionCode, onDownload = noop) => {
   if (typeof versionCode != 'number' || !Number.isFinite(versionCode)) throw new Error('invalid versionCode')
   const abi = normalizeAbi(await getTargetAbi())
@@ -100,6 +191,9 @@ export const downloadNewVersion = async(versionCode, onDownload = noop) => {
   // 【v94】留下诊断日志：v93 出现「提示更新却装不上」，根源是下载到了 versionCode 偏低的 universal 包，
   // 而当时没有任何地方能看出下的是哪个包。以后看这一行即可判断是否走错 ABI。
   console.log(`[update] versionCode=${versionCode} abi=${abi} url=${url}`)
+  // 【v97】该 abi 包在 manifest 里的真实 versionCode（gradle 放大了 1000 倍再加 abi 偏移）
+  const expectedCode = versionCode * 1000 + (ABI_BITS[abi] ?? 0)
+  const expectedSize = assetSizes ? assetSizes[`lx-music-car-${abi}.apk`] : null
 
   if (downloadJobId) {
     stopDownload(downloadJobId)
@@ -123,13 +217,55 @@ export const downloadNewVersion = async(versionCode, onDownload = noop) => {
   })
   downloadJobId = jobId
 
+  // 失败一律删包再抛，错误信息里带上证据
+  const fail = async(detail) => {
+    try {
+      if (await existsFile(APK_SAVE_PATH)) await unlink(APK_SAVE_PATH)
+    } catch (e) {}
+    throw new Error(detail)
+  }
+
   try {
     const res = await promise
     // 【v92】必须自己校验状态码和写入字节数：404/403 时 RNFS 也会 resolve
     if (res.statusCode != 200 || !(res.bytesWritten > 0)) {
-      throw new Error(`download failed: status=${res.statusCode} bytes=${res.bytesWritten}`)
+      await fail(buildDetail({
+        bytesWritten: res.bytesWritten,
+        expectedSize,
+        extra: `status=${res.statusCode}\n${url}`,
+      }))
+    }
+    // 【v97 第一道】字节数与 release 资产不一致 → 内容不可能是完整包（拦住被中间层替换成网页的情况）
+    if (expectedSize != null && res.bytesWritten !== expectedSize) {
+      await fail(buildDetail({
+        expectedCode,
+        bytesWritten: res.bytesWritten,
+        expectedSize,
+        extra: `字节数与资产不符\n${url}`,
+      }))
     }
     console.log(`[update] downloaded abi=${abi} status=${res.statusCode} bytes=${res.bytesWritten}`)
+
+    // 【v97 第二道】直接读包内 versionCode / 包名：不合法 APK 返回 null，
+    // 版本号不符（旧包、错 abi、别的应用）一律删包中止。
+    const apk = await getApkVersionCode(APK_SAVE_PATH)
+    if (apk == null) {
+      await fail(buildDetail({
+        expectedCode,
+        bytesWritten: res.bytesWritten,
+        expectedSize,
+        extra: `下载内容不是合法 APK\n${url}`,
+      }))
+    }
+    if (apk.versionCode !== expectedCode || apk.packageName !== APP_PACKAGE_NAME) {
+      await fail(buildDetail({
+        expectedCode,
+        actualCode: apk.versionCode,
+        bytesWritten: res.bytesWritten,
+        expectedSize,
+        extra: `包名=${apk.packageName}${apk.packageName !== APP_PACKAGE_NAME ? '（不是本应用）' : ''}\n${url}`,
+      }))
+    }
   } catch (err) {
     try {
       if (await existsFile(APK_SAVE_PATH)) await unlink(APK_SAVE_PATH)
@@ -139,6 +275,24 @@ export const downloadNewVersion = async(versionCode, onDownload = noop) => {
     downloadJobId = null
   }
   // 【v92】下载完不再自动安装，由版本弹窗的按钮触发 updateApp（避免一次下载弹两次安装器）
+}
+
+/**
+ * 【v97】启动时清理缓存里的安装包：只删「已经是当前版本或更旧」的，
+ * 保留用户刚下好还没装的新包。
+ */
+export const cleanupStaleApk = async() => {
+  try {
+    if (!await existsFile(APK_SAVE_PATH)) return
+    const apk = await getApkVersionCode(APK_SAVE_PATH)
+    const localCode = Number(process.versions.appCode)
+    // 解析不出包信息 = 上次下的东西是坏的，直接删
+    if (apk == null || !Number.isFinite(localCode)) {
+      await unlink(APK_SAVE_PATH)
+      return
+    }
+    if (Math.floor(apk.versionCode / 1000) <= localCode) await unlink(APK_SAVE_PATH)
+  } catch (err) {}
 }
 
 export const updateApp = async() => {

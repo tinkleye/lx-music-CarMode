@@ -853,6 +853,8 @@
   "voice_rt_minutes_ago": "{n}min ago",
   "voice_rt_hours_ago": "{n}h ago",
   "voice_rt_refresh": "Refresh",
+  "voice_rt_open": "View diagnostics",
+  "voice_rt_summary": "Service: {service} · hits {hits} · received {recv}",
   "voice_rt_probe": "Probe head-unit logs",
   "voice_rt_probing": "Probing…",
   "voice_rt_probe_result": "Recent logs: {total} lines, {frames} recognition frames, {mvw} keyword lines",
@@ -908,5 +910,7 @@
   "download_setting_dir_authorized": "USB directory authorized",
   "download_setting_dir_authorize_failed": "Authorization failed, please retry",
   "download_all_files_need": "Grant \"All files access\" permission, otherwise downloading to USB or public folders will fail.",
-  "version_tip_unknown_source": "If installation is blocked as \"unknown source\", go to head-unit Settings → Apps → LX Music → Allow installing unknown apps (one-time); or download the APK manually from the group."
+  "version_tip_unknown_source": "If installation is blocked as \"unknown source\", go to head-unit Settings → Apps → LX Music → Allow installing unknown apps (one-time); or download the APK manually from the group.",
+  "version_verify_failed": "APK verification failed and the downloaded file was deleted (tap Update again to retry):",
+  "version_err_not_apk": "Downloaded content is not an APK"
 }

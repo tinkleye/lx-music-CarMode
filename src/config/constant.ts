@@ -107,6 +107,10 @@ export const storageDataPrefixOld = {
 // 漏改会导致 FileProvider.getUriForFile 抛异常 → 点「更新」毫无反应（v92 同型静默失败）。
 export const APP_PROVIDER_NAME = 'cn.toside.music.carmode.provider'
 
+// 【v97】包名单独抽出来：在线更新要校验"下到的 APK 是不是我们这个包"，
+// 与 APP_PROVIDER_NAME 同源，改包名时两处必须一起改（manifest applicationId、这里、provider）。
+export const APP_PACKAGE_NAME = 'cn.toside.music.carmode'
+
 
 // 【v33】驾驶页不再占用导航栏图标：点击左上角 logo 进入驾驶页。
 // 页面本身保留（Horizontal/Vertical Main 仍挂载），只是不在 NAV_MENUS 里渲染。

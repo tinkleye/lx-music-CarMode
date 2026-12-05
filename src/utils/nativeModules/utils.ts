@@ -11,6 +11,17 @@ export const setFullscreen = (enable: boolean) => UtilsModule.setFullscreen(enab
 
 export const installApk = (filePath: string, fileProviderAuthority: string) => UtilsModule.installApk(filePath, fileProviderAuthority)
 
+/**
+ * 【v97】读取 APK 包内声明的版本信息（原生 getPackageArchiveInfo）。
+ * 文件不存在 / 解析不出包信息 → null（说明下到的内容不是合法 APK）。
+ */
+export interface ApkInfo {
+  versionCode: number
+  versionName: string
+  packageName: string
+}
+export const getApkVersionCode = (filePath: string) => UtilsModule.getApkVersionCode(filePath) as Promise<ApkInfo | null>
+
 
 export const screenkeepAwake = () => {
   if (global.lx.isScreenKeepAwake) return

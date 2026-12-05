@@ -853,6 +853,8 @@
   "voice_rt_minutes_ago": "{n} 分钟前",
   "voice_rt_hours_ago": "{n} 小时前",
   "voice_rt_refresh": "刷新",
+  "voice_rt_open": "查看诊断",
+  "voice_rt_summary": "服务：{service} · 命中 {hits} · 界面接收 {recv}",
   "voice_rt_probe": "探测车机日志",
   "voice_rt_probing": "探测中…",
   "voice_rt_probe_result": "最近日志：{total} 行，其中识别帧 {frames} 行、关键词 {mvw} 行",
@@ -908,5 +910,7 @@
   "download_setting_dir_authorized": "U 盘目录已授权",
   "download_setting_dir_authorize_failed": "授权失败，请重试",
   "download_all_files_need": "请授予「所有文件访问」权限，否则无法下载到 U 盘或公共目录。",
-  "version_tip_unknown_source": "若安装时提示「禁止安装未知来源应用」，请到车机设置 → 应用 → LX 音乐 → 允许安装未知应用（只需设置一次）；也可以到交流群手动下载安装包。"
+  "version_tip_unknown_source": "若安装时提示「禁止安装未知来源应用」，请到车机设置 → 应用 → LX 音乐 → 允许安装未知应用（只需设置一次）；也可以到交流群手动下载安装包。",
+  "version_verify_failed": "安装包校验未通过，已删除下载文件（可再点一次更新重试）：",
+  "version_err_not_apk": "下载到的内容不是安装包"
 }

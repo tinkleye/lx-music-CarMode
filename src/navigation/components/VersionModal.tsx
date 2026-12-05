@@ -4,7 +4,6 @@ import { View, ScrollView } from 'react-native'
 import { compareVer, sizeFormate } from '@/utils'
 
 import Button from '@/components/common/Button'
-import { updateApp } from '@/utils/version'
 import { createStyle } from '@/utils/tools'
 import { useTheme } from '@/store/theme/hook'
 import { type VersionInfo } from '@/store/version/state'
@@ -12,7 +11,7 @@ import Text from '@/components/common/Text'
 import { useI18n } from '@/lang'
 import { useVersionDownloadProgressUpdated, useVersionInfo, useVersionInfoIgnoreVersionUpdated } from '@/store/version/hook'
 import ModalContent from './ModalContent'
-import { checkUpdate, downloadUpdate, hideModal, setIgnoreVersion } from '@/core/version'
+import { checkUpdate, downloadUpdate, installUpdate, hideModal, setIgnoreVersion } from '@/core/version'
 import { appVersionFull } from '@/config/appVersion'
 
 const VersionItem = ({ version, desc }: VersionInfo) => {
@@ -174,7 +173,7 @@ const VersionModal = ({ componentId }: { componentId: string }) => {
     if (versionInfo.isLatest || versionInfo.isUnknown) {
       void checkUpdate()
     } else if (versionInfo.status == 'downloaded') {
-      void updateApp()
+      installUpdate()
     } else if (versionInfo.status == 'idle' || versionInfo.status == 'error') {
       downloadUpdate()
     }
@@ -183,6 +182,20 @@ const VersionModal = ({ componentId }: { componentId: string }) => {
   return (
     <ModalContent>
       <Content title={title} newVersionInfo={versionInfo.newVersion} />
+      {
+        // 【v97】校验失败证据：期望/实际 versionCode、字节数、URL。
+        // 这一块是给"下到的不是新版"这类故障自证用的，必须可选中复制。
+        versionInfo.errorDetail
+          ? (
+              <View style={styles.errBox}>
+                <ScrollView style={styles.errScroll}>
+                  <Text size={11} color={theme['c-font-label']} style={styles.errText}>{t('version_verify_failed')}</Text>
+                  <Text selectable size={11} color={theme['c-font-label']} style={styles.errText}>{versionInfo.errorDetail}</Text>
+                </ScrollView>
+              </View>
+            )
+          : null
+      }
       { tip.length ? <Text style={styles.tip} color={theme['c-primary-font']}>{tip}</Text> : null }
       <View style={styles.btns}>
         {
@@ -235,6 +248,19 @@ const styles = createStyle({
     marginTop: 12,
     fontSize: 12,
     lineHeight: 18,
+  },
+  // 【v97】校验失败证据块：限高可滚，避免长 URL 把按钮挤出屏幕
+  errBox: {
+    marginHorizontal: 15,
+    marginBottom: 10,
+    maxHeight: 108,
+  },
+  errScroll: {
+    flexGrow: 0,
+  },
+  errText: {
+    lineHeight: 16,
+    marginBottom: 2,
   },
   versionItem: {
     marginBottom: 10,

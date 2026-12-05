@@ -7,6 +7,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.net.wifi.WifiInfo;
@@ -196,6 +198,46 @@ public class UtilsModule extends ReactContextBaseJavaModule {
       array.pushString(abi);
     }
     promise.resolve(array);
+  }
+
+  /**
+   * 【v97】读取 APK 包内声明的 versionCode / versionName / packageName。
+   *
+   * 用途：在线更新下载完成后，用它在交给系统安装器之前验证"下到的到底是不是这个版本"。
+   * 背景：v96 出现过"提示 105、下载完却装成 104 并被判同版本"，而当时所有校验只查
+   * HTTP 200 + 写入字节数，非 APK 内容或旧包都能蒙混过关，事后无法自证。
+   *
+   * 注意：返回的是**打包后真实写入 manifest 的 versionCode**（本工程按 abi 放大过 1000 倍，
+   * 例如 105003），不是 package.json 里的基础值。
+   */
+  @ReactMethod
+  public void getApkVersionCode(String filePath, Promise promise) {
+    try {
+      if (!new File(filePath).exists()) {
+        promise.resolve(null);
+        return;
+      }
+      PackageManager pm = getReactApplicationContext().getPackageManager();
+      PackageInfo info = pm.getPackageArchiveInfo(filePath, 0);
+      if (info == null) {
+        // 文件存在但解析不出包信息 = 内容不是合法 APK
+        promise.resolve(null);
+        return;
+      }
+      long code;
+      if (Build.VERSION.SDK_INT >= 28) {
+        code = info.getLongVersionCode();
+      } else {
+        code = info.versionCode;
+      }
+      WritableMap map = Arguments.createMap();
+      map.putDouble("versionCode", (double) code);
+      map.putString("versionName", info.versionName == null ? "" : info.versionName);
+      map.putString("packageName", info.packageName == null ? "" : info.packageName);
+      promise.resolve(map);
+    } catch (Exception e) {
+      promise.reject("Utils", "getApkVersionCode failed: " + e.getMessage(), e);
+    }
   }
 
   @ReactMethod

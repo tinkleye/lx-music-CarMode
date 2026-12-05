@@ -853,6 +853,8 @@
   "voice_rt_minutes_ago": "{n} 分鐘前",
   "voice_rt_hours_ago": "{n} 小時前",
   "voice_rt_refresh": "重新整理",
+  "voice_rt_open": "檢視診斷",
+  "voice_rt_summary": "服務：{service} · 命中 {hits} · 介面接收 {recv}",
   "voice_rt_probe": "探測車機日誌",
   "voice_rt_probing": "探測中…",
   "voice_rt_probe_result": "最近日誌：{total} 行，其中識別幀 {frames} 行、關鍵詞 {mvw} 行",
@@ -908,5 +910,7 @@
   "download_setting_dir_authorized": "U 盤目錄已授權",
   "download_setting_dir_authorize_failed": "授權失敗，請重試",
   "download_all_files_need": "請授予「所有檔案存取」權限，否則無法下載到 U 盤或公共目錄。",
-  "version_tip_unknown_source": "若安裝時提示「禁止安裝未知來源應用程式」，請到車機設定 → 應用程式 → LX 音樂 → 允許安裝未知應用程式（只需設定一次）；也可以到交流群手動下載安裝包。"
+  "version_tip_unknown_source": "若安裝時提示「禁止安裝未知來源應用程式」，請到車機設定 → 應用程式 → LX 音樂 → 允許安裝未知應用程式（只需設定一次）；也可以到交流群手動下載安裝包。",
+  "version_verify_failed": "安裝包校驗未通過，已刪除下載檔案（可再點一次更新重試）：",
+  "version_err_not_apk": "下載到的內容不是安裝包"
 }
