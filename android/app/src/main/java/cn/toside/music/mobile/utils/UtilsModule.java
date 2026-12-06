@@ -19,7 +19,6 @@ import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.Process;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.Window;
@@ -737,7 +736,8 @@ public class UtilsModule extends ReactContextBaseJavaModule {
       am.set(AlarmManager.RTC, System.currentTimeMillis() + 200, pending);
       promise.resolve(true);
       new Handler(Looper.getMainLooper()).postDelayed(() -> {
-        Process.killProcess(Process.myPid());
+        // 全限定名：本文件另有用 Runtime.exec 得到的 java.lang.Process，import android.os.Process 会把它顶掉
+        android.os.Process.killProcess(android.os.Process.myPid());
         System.exit(0);
       }, 120);
     } catch (Exception e) {
