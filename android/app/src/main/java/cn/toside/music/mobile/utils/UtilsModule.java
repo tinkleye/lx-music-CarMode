@@ -2,6 +2,8 @@ package cn.toside.music.mobile.utils;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -15,6 +17,9 @@ import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Process;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.Window;
@@ -702,6 +707,41 @@ public class UtilsModule extends ReactContextBaseJavaModule {
       promise.resolve(true);
     } catch (Exception e) {
       promise.reject("Utils", "setVoiceIntentService failed", e);
+    }
+  }
+
+  /**
+   * 【v99】重启应用：READ_LOGS 经 pm grant 写入后必须重建进程才生效（实车实测），
+   * 授权弹窗里给用户一键重启，省掉"从最近任务划掉再点图标"。
+   *
+   * 实现用 AlarmManager 预定 200ms 后拉起自身，再结束当前进程：
+   * 不能 startActivity 后立刻 killProcess——新 Activity 还在同一进程里，会被连坐杀掉。
+   */
+  @ReactMethod
+  public void restartApp(Promise promise) {
+    try {
+      Intent intent = reactContext.getPackageManager().getLaunchIntentForPackage(reactContext.getPackageName());
+      if (intent == null) {
+        promise.reject("Utils", "restartApp: no launch intent");
+        return;
+      }
+      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+      int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+      if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+      PendingIntent pending = PendingIntent.getActivity(reactContext, 20261206, intent, flags);
+      AlarmManager am = (AlarmManager) reactContext.getSystemService(Context.ALARM_SERVICE);
+      if (am == null) {
+        promise.reject("Utils", "restartApp: no AlarmManager");
+        return;
+      }
+      am.set(AlarmManager.RTC, System.currentTimeMillis() + 200, pending);
+      promise.resolve(true);
+      new Handler(Looper.getMainLooper()).postDelayed(() -> {
+        Process.killProcess(Process.myPid());
+        System.exit(0);
+      }, 120);
+    } catch (Exception e) {
+      promise.reject("Utils", "restartApp failed", e);
     }
   }
 

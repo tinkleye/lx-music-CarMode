@@ -2,6 +2,9 @@ export const HEADER_HEIGHT = 42
 export const LIST_ITEM_HEIGHT = 54
 export const LIST_SCROLL_POSITION_KEY = '__LIST_SCROLL_POSITION_KEY__'
 
+/** 【v99】授权弹窗点「重启应用」前写入的待开启开关名；进程重建、权限生效后由 initVoiceIntent 消费 */
+export const VOICE_PENDING_ENABLE_KEY = '@voice_pending_enable'
+
 export const SPLIT_CHAR = {
   DISLIKE_NAME: '@',
   DISLIKE_NAME_ALIAS: '#',

@@ -6,8 +6,10 @@ import { addTempPlayList } from '@/core/player/tempPlayList'
 import { playNext, playPrev, play, pause, collectMusic, uncollectMusic } from '@/core/player/player'
 import { getListMusicSync } from '@/utils/listManage'
 import { startRoam } from '@/core/roam'
-import { LIST_IDS } from '@/config/constant'
+import { LIST_IDS, VOICE_PENDING_ENABLE_KEY } from '@/config/constant'
 import { toast } from '@/utils/tools'
+import { getData, removeData } from '@/plugins/storage'
+import { updateSetting } from '@/core/common'
 import { AppState } from 'react-native'
 import { isVoiceLogReadable, setVoiceIntentService, onVoiceIntent, getVoiceDiag, ensureVoiceIntentReceiver, consumeVoiceIntents, setVoiceEnabledFlag } from '@/utils/nativeModules/utils'
 
@@ -761,6 +763,22 @@ export const initVoiceIntent = () => {
       })
     })
   })
+
+  // 【v99】授权弹窗点「重启应用」前会写入待开启的开关名：
+  // 此时进程已重建、权限已生效，这里补上用户当时的意图，省掉"重启后再勾一次"。
+  void (async () => {
+    try {
+      const pending = await getData<string>(VOICE_PENDING_ENABLE_KEY)
+      if (!pending) return
+      const ok = await isVoiceLogReadable()
+      if (!ok) return
+      await removeData(VOICE_PENDING_ENABLE_KEY)
+      updateSetting({ [pending]: true } as any)
+      setVoiceEnabledFlag(true)?.catch(() => {})
+      setVoiceIntentService(true)?.catch(() => {})
+      toast(global.i18n.t('voice_auth_done'))
+    } catch {}
+  })()
 
   if (isVoiceEnabled()) {
     // 【v96】启动即对齐原生标记，保证开机自启的判断不会因为上次异常退出而漏写

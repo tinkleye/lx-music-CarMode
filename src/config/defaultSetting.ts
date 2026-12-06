@@ -11,7 +11,8 @@ const defaultSetting: LX.AppSetting = {
   'common.isAgreePact': false,
   'common.autoHidePlayBar': true,
   'common.drawerLayoutPosition': 'left',
-  'common.homePageScroll': true,
+  // 【v99】竖屏首页横向滚动默认关（可手动开）
+  'common.homePageScroll': false,
   'common.allowProgressBarSeek': true,
   // 【v91】新装默认：显示返回桌面按钮，不显示退出应用按钮
   'common.showBackBtn': true,
@@ -53,7 +54,8 @@ const defaultSetting: LX.AppSetting = {
   // 'playDetail.isShowLyricProgressSetting': false,
   'playDetail.style.align': 'left',
   'playDetail.vertical.style.lrcFontSize': 210,
-  'playDetail.horizontal.style.lrcFontSize': 220,
+  // 【v99】车机横屏歌词字号默认 400（渲染侧 /10 = 40pt）；竖屏保持 210
+  'playDetail.horizontal.style.lrcFontSize': 400,
   'playDetail.isShowLyricProgressSetting': false,
 
   'desktopLyric.enable': false,

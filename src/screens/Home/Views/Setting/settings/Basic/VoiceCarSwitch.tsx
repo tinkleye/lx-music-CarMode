@@ -3,10 +3,12 @@ import settingState from '@/store/setting/state'
 import { useI18n } from '@/lang'
 import { createStyle, clipboardWriteText, toast } from '@/utils/tools'
 import { memo, useRef, useState } from 'react'
-import { ScrollView, View } from 'react-native'
+import { Pressable, ScrollView, View } from 'react-native'
 import { useSettingValue } from '@/store/setting/hook'
 import { useTheme } from '@/store/theme/hook'
-import { isVoiceLogReadable, setVoiceIntentService, setVoiceEnabledFlag, getVoiceAuthDiag, type VoiceAuthDiag } from '@/utils/nativeModules/utils'
+import { saveData } from '@/plugins/storage'
+import { VOICE_PENDING_ENABLE_KEY } from '@/config/constant'
+import { isVoiceLogReadable, setVoiceIntentService, setVoiceEnabledFlag, getVoiceAuthDiag, restartApp, type VoiceAuthDiag } from '@/utils/nativeModules/utils'
 
 import CheckBoxItem from '../../components/CheckBoxItem'
 import Dialog, { type DialogType } from '@/components/common/Dialog'
@@ -16,13 +18,10 @@ import Text from '@/components/common/Text'
 /**
  * 【v89】READ_LOGS 授权：车机 adbd 只跑 USB、不开放 5555 网络端口，
  * app 内无法自行授权（实测 12 次 ECONNREFUSED），只能用 adb 工具执行一次。
- * - 主命令 pm grant：adb 工具执行；
- * - 验证命令 dumpsys：可选诊断，granted=true 即授权已写入。
+ * 【v99】实测 pm grant 写入后必须重建进程才生效 → 弹窗只留「重启应用」一个出口。
  */
 // 【v94】包名改为 cn.toside.music.carmode：权限按包名授予，旧命令对新包无效。
-// 老用户换到共存版后必须用新命令重新授权一次（授权不随包名继承）。
 export const GRANT_CMD_PM = 'adb shell pm grant cn.toside.music.carmode android.permission.READ_LOGS'
-export const VERIFY_CMD = 'adb shell dumpsys package cn.toside.music.carmode | grep READ_LOGS'
 
 /**
  * 【v73】星途语音开关（共享组件）：
@@ -69,6 +68,13 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
     dialogRef.current?.setVisible(false)
   }
 
+  const openDialog = () => {
+    void loadDiag()
+    requestAnimationFrame(() => {
+      dialogRef.current?.setVisible(true)
+    })
+  }
+
   const handleChange = async(val: boolean) => {
     if (!val) {
       updateSetting({ [settingKey]: false } as any)
@@ -79,16 +85,17 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
       }
       return
     }
-    const ok = await isVoiceLogReadable()
+    // 【v99】try/catch 兜住原生异常：否则 await 抛出后弹窗永远打不开，表现为"点了没反应"
+    let ok = false
+    try {
+      ok = await isVoiceLogReadable()
+    } catch {}
     if (ok) {
       grantAndStart()
       return
     }
-    // 未授权：弹 ADB 引导 + 三层自检展示；开关不持久化（保持关闭）
-    void loadDiag()
-    requestAnimationFrame(() => {
-      dialogRef.current?.setVisible(true)
-    })
+    // 未授权：开关不持久化（保持关闭），弹窗引导授权
+    openDialog()
   }
 
   const handleCopy = (cmd: string) => {
@@ -96,16 +103,19 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
     toast(t('copy_name_tip'))
   }
 
-  const handleRecheck = async() => {
+  /**
+   * 【v99】pm grant 写入后必须重建进程才生效，这里直接重启：
+   * 先把待开启的开关名落盘，重启后 initVoiceIntent 检测到权限可用就自动打开它。
+   */
+  const handleRestart = async() => {
     if (checking) return
     setChecking(true)
-    void loadDiag()
-    const ok = await isVoiceLogReadable()
-    setChecking(false)
-    if (ok) {
-      grantAndStart()
-    } else {
-      toast(t('setting_basic_voice_search_car_not_granted'))
+    try {
+      await saveData(VOICE_PENDING_ENABLE_KEY, settingKey)
+      await restartApp()
+    } catch {
+      setChecking(false)
+      toast(t('voice_auth_restart_fail'))
     }
   }
 
@@ -125,8 +135,7 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
         : t(diag.lines === 0 ? 'voice_diag_lines_zero' : 'voice_diag_lines_fail'))
     : t('voice_diag_loading')
 
-  // 【v89】按断点给提示：perm 未授→用 adb 工具执行主命令后重检；
-  // perm 已授但 lines=0→执行验证命令查 granted（appops 层生态不用管，不再作为提示重点）
+  // 【v89】按断点给提示：perm 未授→执行命令后重启；perm 已授但 lines=0→重启后再试
   const diagHintText = !diag
     ? ''
     : diag.perm === 0
@@ -147,6 +156,10 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
           label={t(labelKey as Parameters<typeof t>[0])}
           helpDesc={t(descKey as Parameters<typeof t>[0])}
           onChange={handleChange} />
+        {/* 【v99】常驻入口：以前只能在"勾选失败"时看到弹窗，明细几乎不可达 */}
+        <Pressable style={styles.authEntry} onPress={openDialog}>
+          <Text size={12} color={theme['c-primary']}>{t('voice_auth_entry')}</Text>
+        </Pressable>
       </View>
       {/* 【v85】对齐实车可滚的弹窗（UserApiEditModal）：bgHide={false} 去掉 v84 自绘背景层
           （三个可滚弹窗均无此层）；fullHeight 保留（先例同款） */}
@@ -157,18 +170,11 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
             内容包 onStartShouldSetResponder View（本 app 弹窗滚动既定模式，保证拖动协商可靠接管） */}
         <ScrollView style={styles.dialogScroll} contentContainerStyle={styles.dialogContent} keyboardShouldPersistTaps="handled">
           <View onStartShouldSetResponder={() => true}>
-          {/* 【v83】主命令单条（appops 已删）；验证命令降为可选诊断 */}
+          {/* 【v83】主命令单条（v99 删掉 dumpsys 验证命令：三层自检已覆盖） */}
           <View style={{ ...styles.cmdBox, backgroundColor: theme['c-primary-background'] }}>
             <View style={styles.cmdRow}>
               <Text style={styles.cmd} selectable>{GRANT_CMD_PM}</Text>
               <Button style={styles.cmdCopyBtn} onPress={() => { handleCopy(GRANT_CMD_PM) }}>
-                <Text size={12} color={theme['c-button-font']}>{t('setting_basic_voice_search_car_copy')}</Text>
-              </Button>
-            </View>
-            <Text style={styles.verifyTitle} size={12} color={theme['c-font-label']}>{t('voice_verify_title')}</Text>
-            <View style={styles.cmdRow}>
-              <Text style={styles.cmd} selectable>{VERIFY_CMD}</Text>
-              <Button style={styles.cmdCopyBtn} onPress={() => { handleCopy(VERIFY_CMD) }}>
                 <Text size={12} color={theme['c-button-font']}>{t('setting_basic_voice_search_car_copy')}</Text>
               </Button>
             </View>
@@ -195,8 +201,8 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
           </View>
         </ScrollView>
         <View style={styles.btns}>
-          <Button style={{ ...styles.btn, backgroundColor: theme['c-button-background'] }} onPress={handleRecheck}>
-            <Text color={theme['c-button-font']}>{t('setting_basic_voice_search_car_recheck')}</Text>
+          <Button style={{ ...styles.btn, backgroundColor: theme['c-button-background'] }} onPress={handleRestart}>
+            <Text color={theme['c-button-font']}>{t('voice_auth_restart')}</Text>
           </Button>
         </View>
       </Dialog>
@@ -207,6 +213,12 @@ export default memo(({ settingKey, labelKey, descKey }: Props) => {
 const styles = createStyle({
   content: {
     marginTop: 5,
+  },
+  // 【v99】开关行下方的常驻入口，与 CheckBoxItem 左对齐
+  authEntry: {
+    paddingLeft: 25,
+    paddingTop: 6,
+    paddingBottom: 2,
   },
   // 【v85】ScrollView 本体对齐 UserApiEditModal List.scrollView：flexGrow:0 + flexShrink:1
   //（实车可滚先例；v83 的 flexGrow:1+maxHeight hack 实车仍不滚，弃用）
@@ -249,9 +261,6 @@ const styles = createStyle({
     marginLeft: 8,
   },
   // 【v83】验证命令小标题（替代原「或」分隔）
-  verifyTitle: {
-    marginTop: 4,
-  },
   // 【v82】三层授权自检区
   diagBox: {
     marginTop: 12,

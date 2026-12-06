@@ -136,6 +136,12 @@ export const requestAllFilesAccess = async() => new Promise<boolean>((resolve) =
 export const isVoiceLogReadable = UtilsModule.isVoiceLogReadable as () => Promise<boolean>
 
 /**
+ * 【v99】重启应用：pm grant 写入后必须重建进程才生效（实车实测），
+ * 授权弹窗里一键重启用。调用后进程会在约 120ms 内结束，不要再依赖返回值。
+ */
+export const restartApp = UtilsModule.restartApp as () => Promise<boolean>
+
+/**
  * 【v82】语音授权三层自检（app 内完成，弹窗展示定位断点）：
  * - perm:   pm grant 层 1=已授予 0=未授予
  * - appops: AppOps 层 -1=op 不存在/查询失败 0=allow 1=ignore 2=errored 3=default
