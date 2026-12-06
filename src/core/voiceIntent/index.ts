@@ -11,7 +11,7 @@ import { toast } from '@/utils/tools'
 import { getData, removeData } from '@/plugins/storage'
 import { updateSetting } from '@/core/common'
 import { AppState } from 'react-native'
-import { isVoiceLogReadable, setVoiceIntentService, onVoiceIntent, getVoiceDiag, ensureVoiceIntentReceiver, consumeVoiceIntents, setVoiceEnabledFlag } from '@/utils/nativeModules/utils'
+import { isVoiceLogReadable, setVoiceIntentService, onVoiceIntent, getVoiceDiag, ensureVoiceIntentReceiver, consumeVoiceIntents, setVoiceEnabledFlag, launchSelf } from '@/utils/nativeModules/utils'
 
 /**
  * 【v72】星途语音搜歌：接收 VoiceIntentService 转发的语音识别结果，
@@ -62,7 +62,20 @@ const CLOUD_TTL_MS = 5000
 type VoiceSource = 'sr20055' | 'sr20051' | 'mvw' | 'gkai' | 'srtext'
 
 /** 只认播放类前缀，导航/空调/电话等指令直接忽略 */
-const PLAY_PREFIX_RE = /^(?:请|帮我|给我|我)?(?:想|要)?(?:播放|放一首|放首|放点|放个|点一首|点首|点播|来一首|来首|来首歌|放首歌|我想听|我要听|我想|我要|听一下|听|放)/
+const PLAY_PREFIX_RE = /^(?:请|帮我|给我|我)?(?:想|要)?(?:播放|放一首|放首|放点|放个|放首歌|点一首|点首|点歌|点播|来一首|来首|来点|来首歌|随便放|我想听|我要听|我想|我要|听一下|听|放)/
+
+/**
+ * 【v109】泛词：句子剥掉前缀后只剩这些词，说明用户没指定具体内容
+ * （"放点歌" "来点音乐" "随便放首歌"），走漫游而不是拿"歌"去搜索。
+ * 实车日志里"放点歌"被搜成"歌"、连搜三次都在放同一首，就是这个原因。
+ */
+const GENERIC_QUERY_RE = /^(?:歌|歌曲|首歌|音乐|点歌|听歌|歌听听|歌儿|曲子|随便|一点|点|一首|几首|个|些)$/
+
+/**
+ * 【v109】「打开车载音乐」类指令：把本应用带到前台，不搜歌、不动播放。
+ * 只认带明确应用名的说法，裸"打开音乐"不接（车机上更可能是别的音乐 App 或播放意图）。
+ */
+const SELF_LAUNCH_RE = /^(?:请|帮我|给我|麻烦)?(?:打开|启动|开启|进入|切到|切换到|回到|唤起|唤醒|叫出)(?:一下|下)?(?:车载音乐|车机音乐|车机版音乐|音乐车机版|lx音乐|lxmusic|车载音乐app|音乐app)$/
 
 /** "的"后面跟这些词时视为泛化歌手指令："放点周杰伦的歌" → 搜歌手 */
 const GENERIC_TAIL_WORDS = ['歌', '音乐', '歌曲', '一首歌']
@@ -97,6 +110,8 @@ const parseSentence = (raw: string): ParsedQuery | null => {
   if (!match) return null
   let rest = sentence.slice(match[0].length).trim().replace(TAIL_WORDS_RE, '').trim()
   if (!rest) return { query: '' }
+  // 【v109】泛词（"放点歌" / "来点音乐"）等价于空查询 → 漫游/续播
+  if (GENERIC_QUERY_RE.test(rest)) return { query: '' }
 
   // 按"的"拆 歌手/歌名："播放周杰伦的晴天" → artist=周杰伦, song=晴天
   const idx = rest.indexOf('的')
@@ -598,6 +613,15 @@ const dispatchIntent = (type: string, text: string, intent?: string) => {
   // 【v98】结构化通道只要到货就算"活着"（哪怕这句被去重拦掉），
   // srtext 的让位闸用它判断"要不要让路"
   if (type == 'sr20055' || type == 'sr20051') lastStructuredMs = Date.now()
+  // 【v109】「打开车载音乐」：三类真语音文本都认（mvw 是控件 dump，不参与）
+  if (
+    (type == 'sr20055' || type == 'sr20051' || type == 'srtext') &&
+    SELF_LAUNCH_RE.test(normalizeVoiceText(text))
+  ) {
+    if (!tryConsume(text, type as VoiceSource)) return
+    void launchSelf().catch(() => {})
+    return
+  }
   switch (type) {
     case 'sr20055': handleSr20055(text); break
     case 'sr20051': handleSr20051(text, intent); break

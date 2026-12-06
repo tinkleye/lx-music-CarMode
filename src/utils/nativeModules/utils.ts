@@ -142,6 +142,11 @@ export const isVoiceLogReadable = UtilsModule.isVoiceLogReadable as () => Promis
 export const restartApp = UtilsModule.restartApp as () => Promise<boolean>
 
 /**
+ * 【v109】把本应用带到前台（语音「打开车载音乐」）。不动任务栈、不杀进程，播放继续。
+ */
+export const launchSelf = UtilsModule.launchSelf as () => Promise<boolean>
+
+/**
  * 【v82】语音授权三层自检（app 内完成，弹窗展示定位断点）：
  * - perm:   pm grant 层 1=已授予 0=未授予
  * - appops: AppOps 层 -1=op 不存在/查询失败 0=allow 1=ignore 2=errored 3=default

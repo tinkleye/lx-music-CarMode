@@ -43,10 +43,6 @@ export default memo(() => {
             progress: progress.total ? (progress.current / progress.total * 100).toFixed(2) : '0',
           }))
           break
-        case 'downloaded':
-          setTitle(t('version_title_update'))
-          setTip('')
-          break
         case 'checking':
           setTitle(t('version_title_checking'))
           setTip('')

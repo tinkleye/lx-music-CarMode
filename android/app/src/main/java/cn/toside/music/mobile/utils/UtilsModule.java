@@ -277,7 +277,16 @@ public class UtilsModule extends ReactContextBaseJavaModule {
       installApp.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
       installApp.setData(contentUri);
       installApp.putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, reactContext.getApplicationInfo().packageName);
-      reactContext.startActivity(installApp);
+      // 【v109】上游这里裸调 startActivity：没有安装器/被 ROM 禁用的车机上会抛
+      // ActivityNotFoundException，promise 永不 settle，JS 侧状态卡在 downloading、按钮永久禁用。
+      // 现在包一层，失败就 reject，让用户看到"更新失败"而不是界面卡死。
+      try {
+        reactContext.startActivity(installApp);
+      } catch (Exception e) {
+        Log.e("Utils", "installApk: startActivity failed", e);
+        promise.reject("Utils", "installApk: startActivity failed", e);
+        return;
+      }
       promise.resolve(null);
     } else {
       // Old APIs do not handle content:// URIs, so use an old file:// style
@@ -710,6 +719,35 @@ public class UtilsModule extends ReactContextBaseJavaModule {
   }
 
   /**
+   * 【v109】拉起本应用（语音指令「打开车载音乐」）。
+   *
+   * 与 restartApp 的区别：不动任务栈、不杀进程。车机语音场景下用户往往只是把
+   * 导航切回前台，播放要继续——所以这里只能 NEW_TASK 把已有任务带上来。
+   */
+  @ReactMethod
+  public void launchSelf(Promise promise) {
+    try {
+      Intent intent = buildLaunchIntent();
+      if (intent == null) {
+        promise.reject("Utils", "launchSelf: no launch intent");
+        return;
+      }
+      // 只 NEW_TASK：任务已在时系统直接把现有任务带到前台，页面与播放都不变
+      reactContext.startActivity(intent);
+      promise.resolve(true);
+    } catch (Exception e) {
+      promise.reject("Utils", "launchSelf failed", e);
+    }
+  }
+
+  /** 本应用的启动 Intent（NEW_TASK）；拿不到返回 null */
+  private Intent buildLaunchIntent() {
+    Intent intent = reactContext.getPackageManager().getLaunchIntentForPackage(reactContext.getPackageName());
+    if (intent != null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    return intent;
+  }
+
+  /**
    * 【v99】重启应用：READ_LOGS 经 pm grant 写入后必须重建进程才生效（实车实测），
    * 授权弹窗里给用户一键重启，省掉"从最近任务划掉再点图标"。
    *
@@ -719,12 +757,12 @@ public class UtilsModule extends ReactContextBaseJavaModule {
   @ReactMethod
   public void restartApp(Promise promise) {
     try {
-      Intent intent = reactContext.getPackageManager().getLaunchIntentForPackage(reactContext.getPackageName());
+      Intent intent = buildLaunchIntent();
       if (intent == null) {
         promise.reject("Utils", "restartApp: no launch intent");
         return;
       }
-      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+      intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK);
       int flags = PendingIntent.FLAG_UPDATE_CURRENT;
       if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
       PendingIntent pending = PendingIntent.getActivity(reactContext, 20261206, intent, flags);

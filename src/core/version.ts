@@ -1,4 +1,4 @@
-import { downloadNewVersion, getVersionInfo, cleanupStaleApk, updateApp } from '@/utils/version'
+import { downloadNewVersion, getVersionInfo } from '@/utils/version'
 import versionActions from '@/store/version/action'
 import versionState, { type InitState } from '@/store/version/state'
 import { getIgnoreVersion, saveIgnoreVersion } from '@/utils/data'
@@ -19,10 +19,7 @@ export const hideModal = (componentId: string) => {
 
 export const checkUpdate = async() => {
   versionActions.setVersionInfo({ status: 'checking' })
-  // 【v97】顺手清理缓存里「已经是当前版本或更旧」的安装包（不删刚下好待装的新包）
-  void cleanupStaleApk()
   let versionInfo: InitState['versionInfo'] = { ...versionState.versionInfo }
-  versionInfo.errorDetail = ''
   try {
     const { version, versionCode: remoteCode, desc, history } = await getVersionInfo()
     versionInfo.newVersion = {
@@ -88,24 +85,12 @@ export const downloadUpdate = () => {
   downloadNewVersion(remoteCode, (total: number, current: number) => {
     versionActions.setProgress({ total, current })
   }).then(() => {
-    versionActions.setVersionInfo({ status: 'downloaded', errorDetail: '' })
-  }).catch((err: Error) => {
-    // 【v97】把校验失败的具体证据（期望/实际 versionCode、字节数、URL）带进弹窗，
-    // 否则「下到的不是新版」依旧只能靠猜。
-    versionActions.setVersionInfo({ status: 'error', errorDetail: err?.message ?? '' })
-  })
-}
-
-/**
- * 【v97】安装已下载的包，并把状态复位。
- * 不复位的话弹窗会停在 'downloaded'，同一进程里再点一次「更新」会把同一个包反复送进安装器
- * （v96「提示 105、装成 104」的现场就很容易被这样误触发）。
- */
-export const installUpdate = () => {
-  updateApp().then(() => {
+    // 【v109】安装器已由 downloadNewVersion 内部拉起，这里只把状态复位。
+    // 不再停留在 downloaded（那个状态要求用户点第二次，是"提示升级却装成旧版"的温床）。
     versionActions.setVersionInfo({ status: 'idle' })
   }).catch((err: Error) => {
-    versionActions.setVersionInfo({ status: 'error', errorDetail: err?.message ?? '' })
+    console.log('[update] failed:', err?.message ?? '')
+    versionActions.setVersionInfo({ status: 'error' })
   })
 }
 
