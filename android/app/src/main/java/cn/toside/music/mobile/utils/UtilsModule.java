@@ -272,11 +272,16 @@ public class UtilsModule extends ReactContextBaseJavaModule {
         return;
         // throw e;
       }
-      Intent installApp = new Intent(Intent.ACTION_INSTALL_PACKAGE);
+      // 【v111】装包 intent 改用「文件管理器/GitHub 上绝大多数应用」的标准写法：
+      // ACTION_VIEW + application/vnd.android.package-archive。
+      // 上游继承下来的 ACTION_INSTALL_PACKAGE 是 API 29 起已废弃的老动作、且不带 MIME type，
+      // 手机厂商的安装器两条都实现所以上游在手机上没事；车机 ROM 的安装器只把
+      // ACTION_VIEW + MIME 这条做全，老动作落到兜底分支就会报出不合逻辑的「已安装更高版本」。
+      // 同时删掉 EXTRA_INSTALLER_PACKAGE_NAME（本工程特有，标准写法里没有）。
+      Intent installApp = new Intent(Intent.ACTION_VIEW);
       installApp.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
       installApp.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-      installApp.setData(contentUri);
-      installApp.putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, reactContext.getApplicationInfo().packageName);
+      installApp.setDataAndType(contentUri, "application/vnd.android.package-archive");
       // 【v109】上游这里裸调 startActivity：没有安装器/被 ROM 禁用的车机上会抛
       // ActivityNotFoundException，promise 永不 settle，JS 侧状态卡在 downloading、按钮永久禁用。
       // 现在包一层，失败就 reject，让用户看到"更新失败"而不是界面卡死。

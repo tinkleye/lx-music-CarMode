@@ -157,7 +157,10 @@ const styles = createStyle({
     paddingVertical: 10,
     paddingHorizontal: 4,
     alignItems: 'center',
-    justifyContent: 'center',
+    // 【v111】从 center 改 flex-start：同一行里副标题行数不同（有的换行）会把格子撑高，
+    // 内容居中就让单行副标题的格子把标题压低，八格看起来高高低低。改成贴上沿排版，
+    // 标题一律对齐；副标题行数差留在下面，不参与对齐。
+    justifyContent: 'flex-start',
     gap: 4,
     borderWidth: 2,
     minHeight: 60,

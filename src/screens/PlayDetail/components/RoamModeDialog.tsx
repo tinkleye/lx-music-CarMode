@@ -155,14 +155,18 @@ const RoamModeDialog = forwardRef<DialogType>((_, ref) => {
 })
 
 const styles = createStyle({
+  // 【v111】v110 加场景细条后，弹窗内容高度顶到 Dialog 的 78% 上限，
+  // 而 Dialog 只限高不做裁剪 → 「换一批 / 结束漫游」溢出到背景框外。
+  // 这里统一收紧一档间距（合计约 30dp），把动作行拉回框内；
+  // 再矮的屏幕也不至于溢出——上限之外的部分会被下面的行高压缩吃掉。
   roamBox: {
-    paddingTop: 14,
-    paddingBottom: 16,
+    paddingTop: 12,
+    paddingBottom: 14,
     paddingHorizontal: 16,
-    gap: 12,
+    gap: 8,
   },
   roamModeGrid: {
-    gap: 10,
+    gap: 8,
   },
   roamModeRow: {
     flexDirection: 'row',
@@ -171,7 +175,7 @@ const styles = createStyle({
   roamModeBtn: {
     flex: 1,
     borderRadius: 8,
-    paddingVertical: 14,
+    paddingVertical: 10,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
@@ -201,7 +205,7 @@ const styles = createStyle({
   roamActionBtn: {
     flex: 1,
     borderRadius: 8,
-    paddingVertical: 12,
+    paddingVertical: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
