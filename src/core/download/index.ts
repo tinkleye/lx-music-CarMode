@@ -33,6 +33,34 @@ const ensureDownloadProgressSub = () => {
 /** 音质从高到低，下载页按这个顺序展示 */
 export const QUALITY_ORDER: LX.Quality[] = ['flac24bit', 'flac', 'wav', 'ape', '320k', '192k', '128k']
 
+/**
+ * 【v110】把已下载的在线歌曲转成本地歌曲（source=local + meta.filePath）。
+ * 下载页播放与离线漫游共用这一份转换：在线歌单里的歌在没网时取不到地址，
+ * 只有转成本地读文件才真能出声。
+ *
+ * 返回 null 表示这个任务的落盘路径不能本地播放：
+ * - 还没下完（filePath 空）；
+ * - SAF 的 content:// 路径（v68 实测本地播放不可行，一直维持在线播放）。
+ */
+export const toLocalMusicInfo = (musicInfo: LX.Music.MusicInfo, filePath: string): LX.Music.MusicInfoLocal | null => {
+  if (!filePath || filePath.startsWith('content://')) return null
+  const dot = filePath.lastIndexOf('.')
+  return {
+    id: filePath,
+    name: musicInfo.name,
+    singer: musicInfo.singer,
+    source: 'local',
+    interval: musicInfo.interval,
+    meta: {
+      songId: filePath,
+      albumName: musicInfo.meta.albumName ?? '',
+      picUrl: musicInfo.meta.picUrl ?? '',
+      filePath,
+      ext: dot > 0 ? filePath.slice(dot + 1).toLowerCase() : '',
+    },
+  }
+}
+
 /** 下载目录名，落在公共音乐目录下，方便车机自带的播放器也能扫到 */
 const DOWNLOAD_DIR_NAME = 'LX音乐'
 

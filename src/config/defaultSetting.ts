@@ -118,6 +118,10 @@ const defaultSetting: LX.AppSetting = {
   // 【v42】歌曲漫游
   'roam.mode': 'balanced',
   'roam.excludedLists': [],
+  // 【v110】漫游场景：空数组 = 自动识别（按歌单名/播放历史猜）
+  'roam.scenes': [],
+  // 【v110】自动识别场景：关掉后不选场景 = 完全按六档模式（v109 行为）
+  'roam.autoScene': true,
 }
 
 

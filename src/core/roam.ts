@@ -10,6 +10,13 @@ import { getRandom } from '@/utils/common'
 import { toast } from '@/utils/tools'
 import { LIST_IDS } from '@/config/constant'
 import { LOCAL_LIST_ID } from '@/core/music/localLibrary'
+import {
+  initRoamScene,
+  getActiveSceneIds,
+  getSceneNames,
+  buildSceneRoamPool,
+  needsSceneNetwork,
+} from '@/core/roamScene'
 
 /**
  * 【v42】歌曲漫游：无歌单随机播放。
@@ -44,6 +51,8 @@ export interface RoamState {
   /** 来源描述，如「来自 3 个歌单 · 共 520 首」/「热歌榜」/「本地音乐」 */
   sourceDesc: string
   poolSize: number
+  /** 【v110】本轮实际生效的场景名（多个用 · 连接），空串 = 没走场景 */
+  scene?: string
 }
 
 let state: RoamState = { active: false, sourceDesc: '', poolSize: 0 }
@@ -82,6 +91,8 @@ export const initRoam = async() => {
   } catch (err) {
     console.log('init roam failed:', err)
   }
+  // 【v110】场景引擎：读缓存 + 本地关键词识别（0 请求）
+  void initRoamScene()
   notify()
 }
 
@@ -198,31 +209,62 @@ const pickFromPool = (pool: LX.Music.MusicInfo[], count: number): LX.Music.Music
  * @param forceLocalListId 本地音乐兜底曲池（可选，避免 roam 内部再依赖扫描模块）
  */
 export const startRoam = async(options?: { localPool?: LX.Music.MusicInfo[] }) => {
-  let { pool, listCount } = await buildPool()
+  const { pool: ownPool, listCount } = await buildPool()
+  let pool = ownPool
   let sourceDesc = global.i18n.t('roam_source_playlists', { count: listCount, total: pool.length })
+  let picked: LX.Music.MusicInfo[] = []
+  let sceneName = ''
 
-  if (pool.length < 10) {
-    // 在线榜单兜底
+  /**
+   * 【v110】场景分支：选了场景（或自动识别出场景）就由场景引擎组队，
+   * 陌生歌 + 自己的歌按配额混合，六档模式本批不参与。
+   * 没场景 / 场景一条都没拿到 → 完全走原来的路径（零回归）。
+   */
+  const sceneIds = getActiveSceneIds()
+  if (sceneIds.length) {
+    // 首次没有榜单缓存时要等一次网络（最多 5s），先给个提示，别让用户以为点了没反应
+    if (needsSceneNetwork(sceneIds)) toast(global.i18n.t('roam_scene_loading'))
     try {
-      const boardPool = await fetchBoardPool()
-      if (boardPool.length > pool.length) {
-        pool = boardPool
-        sourceDesc = global.i18n.t('roam_source_board')
+      const sceneResult = await buildSceneRoamPool(sceneIds, ownPool, {
+        recentIds,
+        singers: roamExcludedSingers,
+      })
+      if (sceneResult && sceneResult.pool.length) {
+        picked = sceneResult.pool
+        sourceDesc = sceneResult.sourceDesc
+        sceneName = getSceneNames(sceneIds)
+        if (sceneResult.offline) toast(global.i18n.t('roam_scene_offline_tip'))
+        else if (sceneResult.notReady) toast(global.i18n.t('roam_scene_preparing', { name: sceneName }))
       }
     } catch (err) {
-      console.log('roam board fallback failed:', err)
+      console.log('roam scene pool failed:', err)
     }
   }
-  if (pool.length < 10 && options?.localPool?.length) {
-    pool = options.localPool
-    sourceDesc = global.i18n.t('roam_source_local')
-  }
-  if (!pool.length) {
-    toast(global.i18n.t('roam_pool_empty'))
-    return
+
+  if (!picked.length) {
+    if (pool.length < 10) {
+      // 在线榜单兜底
+      try {
+        const boardPool = await fetchBoardPool()
+        if (boardPool.length > pool.length) {
+          pool = boardPool
+          sourceDesc = global.i18n.t('roam_source_board')
+        }
+      } catch (err) {
+        console.log('roam board fallback failed:', err)
+      }
+    }
+    if (pool.length < 10 && options?.localPool?.length) {
+      pool = options.localPool
+      sourceDesc = global.i18n.t('roam_source_local')
+    }
+    if (!pool.length) {
+      toast(global.i18n.t('roam_pool_empty'))
+      return
+    }
+    picked = pickFromPool(pool, Math.min(POOL_SIZE, pool.length))
   }
 
-  const picked = pickFromPool(pool, Math.min(POOL_SIZE, pool.length))
   if (!picked.length) {
     toast(global.i18n.t('roam_pool_empty'))
     return
@@ -240,7 +282,8 @@ export const startRoam = async(options?: { localPool?: LX.Music.MusicInfo[] }) =
   state = {
     active: true,
     sourceDesc,
-    poolSize: pool.length,
+    poolSize: sceneName ? picked.length : pool.length,
+    scene: sceneName,
   }
   void saveData(ROAM_STATE_KEY, state).catch(() => {})
 
@@ -284,7 +327,7 @@ export const dislikeRoamCurrent = async() => {
  * 不做进度续播。
  */
 export const endRoam = async() => {
-  state = { active: false, sourceDesc: '', poolSize: 0 }
+  state = { active: false, sourceDesc: '', poolSize: 0, scene: '' }
   singerSkipCounts.clear()
   roamExcludedSingers.clear()
   await saveData(ROAM_STATE_KEY, state).catch(() => {})

@@ -50,7 +50,11 @@ export default memo(({ size = 10 }: { size?: number }) => {
 
   const isRoaming = roam.active && isRoamList(playInfo.playerListId)
 
-  const text = t('roam_badge_state', { state: isRoaming ? modeTitleOf(roamMode) : t('roam_mode_closed') })
+  // 【v110】有场景时显示场景名（漫游·热门），没场景还是显示六档模式名
+  const stateText = isRoaming
+    ? (roam.scene || modeTitleOf(roamMode))
+    : t('roam_mode_closed')
+  const text = t('roam_badge_state', { state: stateText })
 
   // 文字超宽时跑马灯：先停 1.2s → 左滚到露出末尾 → 停 1.2s → 回滚到起点
   useEffect(() => {

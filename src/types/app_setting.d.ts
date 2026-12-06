@@ -437,6 +437,17 @@ declare global {
       'roam.excludedLists': string[]
 
       /**
+       * 【v110】漫游场景（多选，最多 3 个）：空数组 = 按歌单名与播放历史自动识别。
+       * 选了场景后由场景池供歌，六档模式本批不参与。
+       */
+      'roam.scenes': string[]
+
+      /**
+       * 【v110】是否自动识别场景。关掉且没手动选场景时，漫游完全按六档模式走（v109 行为）
+       */
+      'roam.autoScene': boolean
+
+      /**
        * 是否启用同步
        */
       'sync.enable': boolean

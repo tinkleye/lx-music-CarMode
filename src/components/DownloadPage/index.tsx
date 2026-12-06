@@ -8,7 +8,7 @@ import { useI18n } from '@/lang'
 import type { Message } from '@/lang'
 import { createStyle } from '@/utils/tools'
 import { BorderWidths } from '@/theme'
-import { getQualityLabel } from '@/core/download'
+import { getQualityLabel, toLocalMusicInfo } from '@/core/download'
 import { addTempPlayList } from '@/core/player/tempPlayList'
 import { playNext } from '@/core/player/player'
 import playerState from '@/store/player/state'
@@ -124,26 +124,10 @@ export default () => {
   // 【v51】播放已下载歌曲：加入稍后播放顶部并立即切换
   const playTask = (task: DownloadTask) => {
     const isPlaying = !!playerState.playMusicInfo.musicInfo
-    const filePath = task.filePath || ''
-    // 【v68】普通路径（U盘/内置）已下载歌曲直接本地播放，不联网取址：
-    // 把在线 musicInfo 转成 local，source 改为 local + meta.filePath 指向落盘文件，
-    // 播放器 getMusicUrl 走 local 分支读本地文件。SAF（content://）本地播放待验证，先维持在线播放。
-    if (filePath && !filePath.startsWith('content://')) {
-      const dot = filePath.lastIndexOf('.')
-      const localMusicInfo: LX.Music.MusicInfoLocal = {
-        id: filePath,
-        name: task.musicInfo.name,
-        singer: task.musicInfo.singer,
-        source: 'local',
-        interval: task.musicInfo.interval,
-        meta: {
-          songId: filePath,
-          albumName: task.musicInfo.meta.albumName ?? '',
-          picUrl: task.musicInfo.meta.picUrl ?? '',
-          filePath,
-          ext: dot > 0 ? filePath.slice(dot + 1).toLowerCase() : '',
-        },
-      }
+    // 【v68】普通路径（U盘/内置）已下载歌曲直接本地播放，不联网取址；
+    // 【v110】转换逻辑抽到 core/download 的 toLocalMusicInfo，离线漫游共用
+    const localMusicInfo = toLocalMusicInfo(task.musicInfo, task.filePath ?? '')
+    if (localMusicInfo) {
       addTempPlayList([{ listId: LIST_IDS.PLAY_LATER, musicInfo: localMusicInfo, isTop: true }])
     } else {
       addTempPlayList([{ listId: LIST_IDS.PLAY_LATER, musicInfo: task.musicInfo, isTop: true }])

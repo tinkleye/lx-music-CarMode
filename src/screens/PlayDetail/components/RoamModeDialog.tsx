@@ -1,4 +1,4 @@
-import { forwardRef, type MutableRefObject } from 'react'
+import { forwardRef, useEffect, useRef, type MutableRefObject } from 'react'
 import { TouchableOpacity, View } from 'react-native'
 import Dialog, { type DialogType } from '@/components/common/Dialog'
 import Text from '@/components/common/Text'
@@ -7,7 +7,9 @@ import { useSettingValue } from '@/store/setting/hook'
 import { useI18n } from '@/lang'
 import { createStyle, toast } from '@/utils/tools'
 import { startRoam, endRoam, getRoamState, nextRoamBatch } from '@/core/roam'
+import { getActiveSceneIds, getSceneNames, warmSceneCache } from '@/core/roamScene'
 import { updateSetting } from '@/core/common'
+import RoamSceneDialog from './RoamSceneDialog'
 
 /**
  * 【v80】歌曲漫游模式弹窗（共用）：DriveHome 长按卡片与播放页漫游条长按共用。
@@ -46,11 +48,24 @@ const RoamModeDialog = forwardRef<DialogType>((_, ref) => {
   const t = useI18n()
   const theme = useTheme()
   const roamMode = useSettingValue('roam.mode')
+  const roamScenes = useSettingValue('roam.scenes')
   const dialogRef = ref as MutableRefObject<DialogType | null>
+  const sceneDialogRef = useRef<DialogType>(null)
+
+  // 【v110】打开漫游弹窗时顺手把场景榜拉进缓存：等用户点确定时就不用再等网络
+  useEffect(() => {
+    void warmSceneCache(getActiveSceneIds())
+  }, [])
+
+  // 场景细条：手动选过的显示场景名；没选就显示自动识别的结果
+  const activeSceneIds = getActiveSceneIds()
+  const sceneLabel = activeSceneIds.length ? getSceneNames(activeSceneIds) : t('roam_scene_auto')
+  const isManualScene = Array.isArray(roamScenes) && roamScenes.length > 0
 
   const handleModeSelect = (mode: RoamMode) => {
     void updateSetting({ 'roam.mode': mode })
-    toast(t('roam_mode_changed_tip'))
+    // 场景生效时按场景供歌，模式只记录下来供下次使用（别让用户以为点了没反应）
+    toast(activeSceneIds.length ? t('roam_mode_ignored_tip') : t('roam_mode_changed_tip'))
     void startRoam()
     dialogRef.current?.setVisible(false)
   }
@@ -66,58 +81,76 @@ const RoamModeDialog = forwardRef<DialogType>((_, ref) => {
   for (let i = 0; i < MODES.length; i += PER_ROW) rows.push(MODES.slice(i, i + PER_ROW))
 
   return (
-    <Dialog ref={ref} title={t('roam_title')} width={430}>
-      <View style={styles.roamBox}>
-        {/* 【v91】删掉两行说明文字（手机横屏短屏下把弹窗撑到贴底被切），横竖屏共用此组件一并生效 */}
-        <View style={styles.roamModeGrid}>
-          {
-            rows.map((rowModes, rowIndex) => (
-              <View key={rowIndex} style={styles.roamModeRow}>
-                {
-                  rowModes.map(mode => {
-                    const active = roamMode == mode
-                    return (
-                      <TouchableOpacity
-                        key={mode}
-                        style={{
-                          ...styles.roamModeBtn,
-                          backgroundColor: active ? theme['c-primary-background-active'] : theme['c-button-background'],
-                          borderColor: active ? theme['c-primary'] : 'transparent',
-                        }}
-                        onPress={() => { handleModeSelect(mode); }}
-                      >
-                        <Text style={{ ...styles.roamModeTitle, color: active ? theme['c-primary-font'] : theme['c-button-font'] }}>
-                          {modeTitle(mode)}
-                        </Text>
-                        <Text size={12} color={active ? theme['c-primary-font'] : theme['c-font-label']}>{modeDesc(mode)}</Text>
-                      </TouchableOpacity>
-                    )
-                  })
-                }
-              </View>
-            ))
-          }
-        </View>
-        <View style={styles.roamActionRow}>
+    <>
+      <Dialog ref={ref} title={t('roam_title')} width={430}>
+        <View style={styles.roamBox}>
+          {/* 【v91】删掉两行说明文字（手机横屏短屏下把弹窗撑到贴底被切），横竖屏共用此组件一并生效 */}
+          <View style={styles.roamModeGrid}>
+            {
+              rows.map((rowModes, rowIndex) => (
+                <View key={rowIndex} style={styles.roamModeRow}>
+                  {
+                    rowModes.map(mode => {
+                      const active = roamMode == mode
+                      return (
+                        <TouchableOpacity
+                          key={mode}
+                          style={{
+                            ...styles.roamModeBtn,
+                            backgroundColor: active ? theme['c-primary-background-active'] : theme['c-button-background'],
+                            borderColor: active ? theme['c-primary'] : 'transparent',
+                          }}
+                          onPress={() => { handleModeSelect(mode); }}
+                        >
+                          <Text style={{ ...styles.roamModeTitle, color: active ? theme['c-primary-font'] : theme['c-button-font'] }}>
+                            {modeTitle(mode)}
+                          </Text>
+                          <Text size={12} color={active ? theme['c-primary-font'] : theme['c-font-label']}>{modeDesc(mode)}</Text>
+                        </TouchableOpacity>
+                      )
+                    })
+                  }
+                </View>
+              ))
+            }
+          </View>
+          {/* 【v110】场景细条：只占一行，点开二级弹窗选场景（一级弹窗再加内容会被切底） */}
           <TouchableOpacity
-            style={{ ...styles.roamActionBtn, backgroundColor: theme['c-button-background'] }}
-            onPress={() => { void nextRoamBatch() }}
+            style={{
+              ...styles.roamSceneRow,
+              backgroundColor: theme['c-button-background'],
+              borderColor: isManualScene ? theme['c-primary'] : 'transparent',
+            }}
+            onPress={() => { sceneDialogRef.current?.setVisible(true) }}
           >
-            <Text style={{ ...styles.roamActionText, color: theme['c-button-font'] }}>{t('roam_next_batch')}</Text>
+            <Text size={13} color={theme['c-font-label']} numberOfLines={1} style={styles.roamSceneText}>
+              {t('roam_scene_row', { name: sceneLabel })}
+            </Text>
+            <Text size={13} color={theme['c-font-label']}>›</Text>
           </TouchableOpacity>
-          {
-            getRoamState().active ? (
-              <TouchableOpacity
-                style={{ ...styles.roamActionBtn, backgroundColor: theme['c-button-background'] }}
-                onPress={handleEndRoam}
-              >
-                <Text style={{ ...styles.roamActionText, color: theme['c-button-font'] }}>{t('roam_end')}</Text>
-              </TouchableOpacity>
-            ) : null
-          }
+          <View style={styles.roamActionRow}>
+            <TouchableOpacity
+              style={{ ...styles.roamActionBtn, backgroundColor: theme['c-button-background'] }}
+              onPress={() => { void nextRoamBatch() }}
+            >
+              <Text style={{ ...styles.roamActionText, color: theme['c-button-font'] }}>{t('roam_next_batch')}</Text>
+            </TouchableOpacity>
+            {
+              getRoamState().active ? (
+                <TouchableOpacity
+                  style={{ ...styles.roamActionBtn, backgroundColor: theme['c-button-background'] }}
+                  onPress={handleEndRoam}
+                >
+                  <Text style={{ ...styles.roamActionText, color: theme['c-button-font'] }}>{t('roam_end')}</Text>
+                </TouchableOpacity>
+              ) : null
+            }
+          </View>
         </View>
-      </View>
-    </Dialog>
+      </Dialog>
+      {/* 二级弹窗放在一级弹窗外面，避免被一级弹窗的内容区裁剪 */}
+      <RoamSceneDialog ref={sceneDialogRef} />
+    </>
   )
 })
 
@@ -151,6 +184,19 @@ const styles = createStyle({
   roamActionRow: {
     flexDirection: 'row',
     gap: 10,
+  },
+  roamSceneRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    gap: 8,
+  },
+  roamSceneText: {
+    flexShrink: 1,
   },
   roamActionBtn: {
     flex: 1,
