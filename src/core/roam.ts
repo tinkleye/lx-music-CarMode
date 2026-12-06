@@ -16,7 +16,11 @@ import {
   getSceneNames,
   buildSceneRoamPool,
   needsSceneNetwork,
+  noteScenePlay,
+  noteSceneSkip,
+  flushSceneState,
 } from '@/core/roamScene'
+import { MODE_OWN_RATIO } from '@/config/roamScene'
 
 /**
  * 【v42】歌曲漫游：无歌单随机播放。
@@ -36,15 +40,10 @@ const ROAM_STATE_KEY = '@roam_state'
 const RECENT_LIMIT = 200
 const POOL_SIZE = 30
 
-/** 风格浓度：偏好歌曲占比。【v80】六档 full 100% ~ none 0% */
-const MODE_RATIOS: Record<LX.AppSetting['roam.mode'], number> = {
-  full: 1.0,
-  conservative: 0.8,
-  balanced: 0.7,
-  explorative: 0.5,
-  radical: 0.2,
-  none: 0,
-}
+/**
+ * 风格浓度 = 偏好歌曲占比。【v80】六档 full 100% ~ none 0%。
+ * 【v112】表移到 config/roamScene 的 MODE_OWN_RATIO，场景模式的「自己的歌占比」共用同一张表。
+ */
 
 export interface RoamState {
   active: boolean
@@ -78,7 +77,51 @@ export const getRoamState = (): RoamState => state
 /** 漫游队列列表名（播放页队列标题用） */
 export const getRoamListName = () => global.i18n.t('roam_list_name')
 
+/* ------------------------------------------------------------------ */
+/* 【v112】场景口味打点                                                */
+/* 只用播放器现成的 progress 事件结算，不加计时器：                     */
+/*   - 播够 30s        → 该歌手 +1 play                                 */
+/*   - 没播够就被换掉  → 该歌手 +1 skip                                 */
+/* 同一批里同一首歌只结算一次（settledIds）。                           */
+/* ------------------------------------------------------------------ */
+
+const PLAY_ENOUGH_SECONDS = 30
+let settledIds = new Set<string>()
+let lastMusic: LX.Music.MusicInfo | null = null
+let tasteBound = false
+
+const bindSceneTaste = () => {
+  if (tasteBound) return
+  tasteBound = true
+
+  global.state_event.on('playProgressChanged', progress => {
+    if (!state.active) return
+    if (playerState.playInfo.playerListId != ROAM_LIST_ID) return
+    const musicInfo = playerState.playMusicInfo.musicInfo
+    if (!musicInfo || 'progress' in musicInfo) return
+    if (settledIds.has(musicInfo.id)) return
+    if (progress.nowPlayTime < PLAY_ENOUGH_SECONDS) return
+    settledIds.add(musicInfo.id)
+    noteScenePlay(musicInfo)
+  })
+
+  global.state_event.on('playMusicInfoChanged', () => {
+    if (!state.active) {
+      lastMusic = null
+      return
+    }
+    const cur = playerState.playMusicInfo.musicInfo
+    const curId = cur?.id ?? ''
+    if (lastMusic && lastMusic.id != curId && !settledIds.has(lastMusic.id)) {
+      settledIds.add(lastMusic.id)
+      noteSceneSkip(lastMusic)
+    }
+    lastMusic = cur && !('progress' in cur) ? cur : null
+  })
+}
+
 export const initRoam = async() => {
+  bindSceneTaste()
   try {
     const savedRecent = await getData<string[]>(ROAM_RECENT_KEY)
     if (Array.isArray(savedRecent)) recentIds = savedRecent.slice(-RECENT_LIMIT)
@@ -162,7 +205,7 @@ const buildLocalPool = async(): Promise<LX.Music.MusicInfo[]> => {
  */
 const pickFromPool = (pool: LX.Music.MusicInfo[], count: number): LX.Music.MusicInfo[] => {
   const mode: LX.AppSetting['roam.mode'] = settingState.setting['roam.mode'] ?? 'balanced'
-  const ratio = MODE_RATIOS[mode] ?? 0.7
+  const ratio = MODE_OWN_RATIO[mode] ?? 0.7
   const profile = buildSingerProfile()
 
   // 偏好子集：画像歌手（排除本轮降权歌手）+ 我收藏的歌
@@ -279,6 +322,9 @@ export const startRoam = async(options?: { localPool?: LX.Music.MusicInfo[] }) =
   }
 
   await overwriteListMusics(ROAM_LIST_ID, picked)
+  // 新一批：口味打点重新计数（同一首歌跨批可以再记一次）
+  settledIds = new Set()
+  lastMusic = null
   state = {
     active: true,
     sourceDesc,
@@ -327,6 +373,8 @@ export const dislikeRoamCurrent = async() => {
  * 不做进度续播。
  */
 export const endRoam = async() => {
+  // 结束漫游：把口味打点的节流窗口立即落盘
+  flushSceneState()
   state = { active: false, sourceDesc: '', poolSize: 0, scene: '' }
   singerSkipCounts.clear()
   roamExcludedSingers.clear()

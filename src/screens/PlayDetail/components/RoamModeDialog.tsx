@@ -58,14 +58,18 @@ const RoamModeDialog = forwardRef<DialogType>((_, ref) => {
   }, [])
 
   // 场景细条：手动选过的显示场景名；没选就显示自动识别的结果
+  // 【v112】方向和浓度一起显示（如「欧美 · 均衡」）——六档现在统一管"你自己的歌占多少"，
+  // 场景模式下同样生效，用户要能一眼看出当前是按几成自己的歌在放。
   const activeSceneIds = getActiveSceneIds()
-  const sceneLabel = activeSceneIds.length ? getSceneNames(activeSceneIds) : t('roam_scene_auto')
+  const sceneLabel = activeSceneIds.length
+    ? `${getSceneNames(activeSceneIds)} · ${modeTitle(roamMode)}`
+    : t('roam_scene_auto')
   const isManualScene = Array.isArray(roamScenes) && roamScenes.length > 0
 
   const handleModeSelect = (mode: RoamMode) => {
     void updateSetting({ 'roam.mode': mode })
-    // 场景生效时按场景供歌，模式只记录下来供下次使用（别让用户以为点了没反应）
-    toast(activeSceneIds.length ? t('roam_mode_ignored_tip') : t('roam_mode_changed_tip'))
+    // 【v112】不再有"场景生效时模式不参与"的互斥逻辑，选档就是改浓度
+    toast(t('roam_mode_changed_tip'))
     void startRoam()
     dialogRef.current?.setVisible(false)
   }

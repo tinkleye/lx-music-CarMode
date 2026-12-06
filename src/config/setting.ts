@@ -11,6 +11,13 @@ import { exitApp, tipDialog } from '@/utils/tools'
 
 const primitiveType = ['string', 'boolean', 'number']
 const checkPrimitiveType = (val: any): boolean => val === null || primitiveType.includes(typeof val)
+/**
+ * 【v112】数组内容相等（浅比较）。
+ * 原来的 mergeSetting 只认原始类型，数组（如 `roam.scenes`）会被直接跳过——
+ * 设置写不进内存、不落盘、初始化也读不回，是"场景选择无效"的根因。
+ */
+const isSameArray = (a: any, b: any): boolean => Array.isArray(a) && Array.isArray(b) &&
+  a.length === b.length && a.every((v, i) => v === b[i])
 
 const mergeSetting = (originSetting: LX.AppSetting, targetSetting?: Partial<LX.AppSetting> | null): {
   setting: LX.AppSetting
@@ -31,7 +38,9 @@ const mergeSetting = (originSetting: LX.AppSetting, targetSetting?: Partial<LX.A
         const targetValue: any = targetSetting[key]
         const isPrimitive = checkPrimitiveType(targetValue)
         // if (checkPrimitiveType(value)) {
-        if (!isPrimitive || targetValue == originSettingCopy[key] || originSettingCopy[key] === undefined) continue
+        if (Array.isArray(targetValue)
+          ? isSameArray(targetValue, originSettingCopy[key])
+          : (!isPrimitive || targetValue == originSettingCopy[key] || originSettingCopy[key] === undefined)) continue
         updatedSettingKeys.push(key)
         updatedSetting[key] = targetValue
         // @ts-expect-error
@@ -45,7 +54,9 @@ const mergeSetting = (originSetting: LX.AppSetting, targetSetting?: Partial<LX.A
         const targetValue: any = targetSetting[key]
         const isPrimitive = checkPrimitiveType(targetValue)
         // if (checkPrimitiveType(value)) {
-        if (!isPrimitive || targetValue == originSettingCopy[key]) continue
+        if (Array.isArray(targetValue)
+          ? isSameArray(targetValue, originSettingCopy[key])
+          : (!isPrimitive || targetValue == originSettingCopy[key])) continue
         updatedSettingKeys.push(key)
         updatedSetting[key] = targetValue
         // @ts-expect-error

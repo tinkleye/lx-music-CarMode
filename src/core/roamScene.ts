@@ -11,6 +11,7 @@ import { getDownloadTasks } from '@/core/downloadQueue'
 import { toLocalMusicInfo } from '@/core/download'
 import { LIST_IDS } from '@/config/constant'
 import {
+  MODE_OWN_RATIO,
   ROAM_SCENES,
   SCENE_MAP,
   SCENE_PICK_LIMIT,
@@ -61,10 +62,24 @@ interface SceneState {
   detectedAt: number
   /** 歌手 → 出现过的场景（拉榜时顺手记录，用作歌手扩展的候选来源） */
   singerScenes: Record<string, RoamSceneId[]>
+  /** 【v112】场景口味记忆：越听越准的唯一数据来源，跟着本状态一起落盘 */
+  taste?: TasteState
 }
+/**
+ * 【v112】歌手级口味。key = 小写歌手名。
+ * play/skip 只统计漫游场景队列里的歌（普通六档听歌不掺进来）。
+ */
+interface SingerTaste {
+  name: string
+  play: number
+  skip: number
+  scene: RoamSceneId
+  at: number
+}
+interface TasteState { singers: Record<string, SingerTaste> }
 interface CacheEntry { at: number, list: LX.Music.MusicInfo[] }
 
-let sceneState: SceneState = { detected: [], detectedAt: 0, singerScenes: {} }
+let sceneState: SceneState = { detected: [], detectedAt: 0, singerScenes: {}, taste: { singers: {} } }
 let boardCache: Record<string, CacheEntry> = {}
 let singerCache: Record<string, CacheEntry> = {}
 let inited = false
@@ -139,6 +154,7 @@ export const initRoamScene = async() => {
         detected: state.detected.filter(isSceneId).slice(0, 2),
         detectedAt: state.detectedAt ?? 0,
         singerScenes: state.singerScenes ?? {},
+        taste: state.taste && state.taste.singers ? state.taste : { singers: {} },
       }
     }
     if (boards) boardCache = boards
@@ -304,6 +320,84 @@ export const getSceneNames = (ids: RoamSceneId[]) => {
 }
 
 /* ------------------------------------------------------------------ */
+/* 【v112】场景口味记忆                                                */
+/*                                                                     */
+/* 之前"不想听"的歌手、跳过次数都只存在内存里，退出 app 就清空，所以    */
+/* 每次重启都把同样的错歌再推一遍。这里把它们落盘，作为"越听越对口"    */
+/* 的唯一数据来源。只统计漫游场景队列里的歌，普通六档听歌不掺进来。    */
+/* ------------------------------------------------------------------ */
+
+const TASTE_SINGER_LIMIT = 300
+/** 30 天半衰：听腻的会自然回中性，不做永久封禁 */
+const TASTE_HALF_LIFE_DAYS = 30
+
+const tasteState = (): TasteState => {
+  if (!sceneState.taste) sceneState.taste = { singers: {} }
+  return sceneState.taste
+}
+
+/** 单歌手得分：完整播放 +1、跳过 -1.5，按 30 天半衰 */
+const tasteScore = (item: SingerTaste) => {
+  const days = Math.max(0, (Date.now() - item.at) / 86400000)
+  return (item.play - item.skip * 1.5) * Math.pow(0.5, days / TASTE_HALF_LIFE_DAYS)
+}
+
+/** 跳得太多（≥3 次且多于播放）暂时不给；之后听回来 play 涨上去会自动解除 */
+const isMutedSinger = (key: string) => {
+  const item = sceneState.taste?.singers[key]
+  return !!item && item.skip >= 3 && item.skip > item.play
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+/** 打点很密集，落盘节流 60s；结束漫游/退出时用 flushSceneState 立即补一次 */
+const scheduleSaveSceneState = () => {
+  if (saveTimer) return
+  saveTimer = setTimeout(() => {
+    saveTimer = null
+    saveSceneState()
+  }, 60000)
+}
+
+const trimTaste = () => {
+  const singers = tasteState().singers
+  const keys = Object.keys(singers)
+  if (keys.length <= TASTE_SINGER_LIMIT) return
+  keys
+    .sort((a, b) => tasteScore(singers[b]) - tasteScore(singers[a]))
+    .slice(TASTE_SINGER_LIMIT)
+    .forEach(key => { delete singers[key] })
+}
+
+const bumpTaste = (musicInfo: LX.Music.MusicInfo, field: 'play' | 'skip', weight: number) => {
+  const singer = (musicInfo.singer ?? '').trim()
+  if (!singer) return
+  const ids = getActiveSceneIds()
+  if (!ids.length) return
+  const key = singer.toLowerCase()
+  const singers = tasteState().singers
+  const item = singers[key] ?? { name: singer, play: 0, skip: 0, scene: ids[0], at: Date.now() }
+  item[field] += weight
+  item.at = Date.now()
+  item.scene = ids[0]
+  singers[key] = item
+  trimTaste()
+  scheduleSaveSceneState()
+}
+
+/** 场景队列里的歌播够时长 → 正反馈（调用方保证同一首只调一次） */
+export const noteScenePlay = (musicInfo: LX.Music.MusicInfo) => { bumpTaste(musicInfo, 'play', 1) }
+/** 场景队列里的歌没播够就被换掉 / 点了「不想听」→ 负反馈 */
+export const noteSceneSkip = (musicInfo: LX.Music.MusicInfo, weight = 1) => { bumpTaste(musicInfo, 'skip', weight) }
+
+/** 立即落盘（结束漫游、退到后台时调，避免节流窗口内丢最后几条） */
+export const flushSceneState = () => {
+  if (!saveTimer) return
+  clearTimeout(saveTimer)
+  saveTimer = null
+  saveSceneState()
+}
+
+/* ------------------------------------------------------------------ */
 /* 在线供池                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -423,16 +517,40 @@ const ensureSceneBoards = async(defs: RoamSceneDef[]): Promise<{ boards: Map<str
 
 const singerKeyOf = (singer: string) => (singer ?? '').trim().toLowerCase()
 
-/** 该场景的候选歌手：优先「在这个榜里出现过的」，没有就退化成画像 Top3 */
+/**
+ * 该场景的候选歌手。
+ * 【v112】优先级变了：先取"你在该场景真的听过、且没被跳掉"的歌手（口味记忆），
+ * 再补"画像里常听 + 在该场景榜出现过"的歌手。
+ * 两者都没有就返回空——**绝不退化成画像 Top3**，否则选欧美会搜出中文歌手。
+ */
 const sceneSingers = (def: RoamSceneDef, limit = SINGER_PER_SCENE) => {
-  const profile = topSingers()
-  const ranked: string[] = []
-  for (const item of profile) {
-    const scenes = sceneState.singerScenes[item.singer.toLowerCase()]
-    if (scenes && scenes.includes(def.id)) ranked.push(item.singer)
+  const out: string[] = []
+  const seen = new Set<string>()
+  const push = (name: string) => {
+    const trimmed = (name ?? '').trim()
+    if (!trimmed) return
+    const key = trimmed.toLowerCase()
+    if (seen.has(key) || out.length >= limit) return
+    seen.add(key)
+    out.push(trimmed)
   }
-  if (ranked.length) return ranked.slice(0, limit)
-  return profile.slice(0, limit).map(item => item.singer)
+
+  const singers = sceneState.taste?.singers ?? {}
+  Object.keys(singers)
+    .filter(key => singers[key].scene == def.id && !isMutedSinger(key))
+    .sort((a, b) => tasteScore(singers[b]) - tasteScore(singers[a]))
+    .forEach(key => { push(singers[key].name) })
+
+  if (out.length < limit) {
+    for (const item of topSingers()) {
+      const key = item.singer.toLowerCase()
+      if (isMutedSinger(key)) continue
+      const scenes = sceneState.singerScenes[key]
+      if (scenes && scenes.includes(def.id)) push(item.singer)
+      if (out.length >= limit) break
+    }
+  }
+  return out
 }
 
 const searchSinger = async(singer: string): Promise<LX.Music.MusicInfo[]> => {
@@ -530,9 +648,34 @@ export interface ScenePoolResult {
   notReady: boolean
 }
 
+/** 自己的歌按场景方向筛：热门（ownAny）不限方向，其余按关键词/文字系统 */
+const filterOwnByScenes = (own: LX.Music.MusicInfo[], defs: RoamSceneDef[]) => {
+  return own.filter(m => defs.some(def => def.ownAny || matchSceneOffline(def, m)))
+}
+
+/** 某场景的候选榜单歌（多个榜合并，都取第 10~60 名） */
+const boardsOf = (def: RoamSceneDef, boards: Map<string, LX.Music.MusicInfo[]>) => {
+  return def.boards.reduce<LX.Music.MusicInfo[]>((all, id) => {
+    const list = boards.get(id)
+    return list ? all.concat(boardWindow(def, list)) : all
+  }, [])
+}
+
+/** 被跳太多的歌手下一批不再出现（口味记忆生效点） */
+const dropMuted = (list: LX.Music.MusicInfo[]) => {
+  return list.filter(m => !isMutedSinger((m.singer ?? '').trim().toLowerCase()))
+}
+
+/** 【v112】六档浓度 = 自己的歌占比（默认均衡 70%） */
+const modeOwnRatio = () => MODE_OWN_RATIO[settingState.setting['roam.mode'] ?? 'balanced'] ?? 0.7
+
 /**
- * 组场景队列：陌生歌按各场景 freshRatio 配额，其中 3 成来自歌手扩展；
- * 剩余配额给自己的歌单。返回 null 表示「场景一条都没拿到」，调用方回落 v109 路径。
+ * 组场景队列。
+ * 【v112】配额规则统一成一句话：**自己的歌占多少由六档浓度决定，场景只决定方向**。
+ *   1. 自己的歌先按场景筛（选欧美只从你的英文歌里挑，热门不限）；
+ *   2. 自己的歌占 ownTarget = 30 × 浓度，剩下全部给场景陌生歌；
+ *   3. 自己的歌筛不满（歌单里没几首对味的）→ 空出来的名额用场景陌生歌补，队列不会变短。
+ * 返回 null 表示「场景一条都没拿到」，调用方回落 v109 路径。
  */
 export const buildSceneRoamPool = async(
   ids: RoamSceneId[],
@@ -564,52 +707,46 @@ export const buildSceneRoamPool = async(
     }
   }
 
-  const own = shuffle(ownPool)
-  const result: LX.Music.MusicInfo[] = []
+  const ownTarget = Math.round(POOL_SIZE * modeOwnRatio())
+  const ownFiltered = filterOwnByScenes(shuffle(ownPool), defs)
+  const ownPicked = pickDistinct(ownFiltered, ownTarget, usedIds, usedSingers)
 
-  let freshQuota = 0
-  for (const def of defs) freshQuota += POOL_SIZE * def.freshRatio / defs.length
-  freshQuota = Math.round(freshQuota)
+  const freshTarget = POOL_SIZE - ownPicked.length
+  const fresh: LX.Music.MusicInfo[] = []
+  const leftovers: LX.Music.MusicInfo[] = []
+  const perScene = Math.max(1, Math.round(freshTarget / defs.length))
 
   for (const def of defs) {
-    const quota = Math.round(POOL_SIZE * def.freshRatio / defs.length)
+    const quota = Math.min(perScene, freshTarget - fresh.length)
     if (quota <= 0) continue
-    const boardList = def.boards.reduce<LX.Music.MusicInfo[]>((all, id) => {
-      const list = boards.get(id)
-      return list ? all.concat(boardWindow(def, list)) : all
-    }, [])
-    const singerList = getSingerExtension(def)
+    const boardList = dropMuted(boardsOf(def, boards))
+    leftovers.push(...boardList)
+    const singerList = dropMuted(getSingerExtension(def))
     const singerTarget = Math.min(Math.round(quota * SINGER_SHARE), singerList.length)
-    const singerPicked = pickDistinct(singerList, singerTarget, usedIds, usedSingers)
-    result.push(...singerPicked)
-    // 歌手扩展不够（或压根没缓存）时用榜单补齐该场景的剩余配额
-    result.push(...pickDistinct(boardList, quota - singerPicked.length, usedIds, usedSingers))
+    const pickedSingers = pickDistinct(singerList, singerTarget, usedIds, usedSingers)
+    fresh.push(...pickedSingers)
+    // 歌手扩展不够（或还没缓存）时用榜单补齐该场景的剩余名额
+    fresh.push(...pickDistinct(boardList, quota - pickedSingers.length, usedIds, usedSingers))
     // 后台预取下一批要用的歌手歌单（不阻塞本批）
     void prefetchSingerExtension(def)
   }
-
-  // 陌生歌不足（首次没缓存 / 榜单拉空）→ 用歌手扩展或其他场景榜单补齐
-  const freshGot = result.length
-  if (result.length < freshQuota) {
-    const rest = defs.reduce<LX.Music.MusicInfo[]>((all, def) => {
-      const boardList = def.boards.reduce<LX.Music.MusicInfo[]>((acc, id) => {
-        const list = boards.get(id)
-        return list ? acc.concat(boardWindow(def, list)) : acc
-      }, [])
-      return all.concat(getSingerExtension(def), boardList)
-    }, [])
-    result.push(...pickDistinct(rest, freshQuota - result.length, usedIds, usedSingers))
+  // 某个场景的榜拉空了 → 用所有场景的剩余候选补齐陌生歌名额
+  if (fresh.length < freshTarget) {
+    fresh.push(...pickDistinct(leftovers, freshTarget - fresh.length, usedIds, usedSingers))
   }
 
-  const ownQuota = Math.max(0, POOL_SIZE - result.length)
-  result.push(...pickDistinct(own, ownQuota, usedIds, usedSingers))
-
+  const result = [...ownPicked, ...fresh]
+  // 陌生人+自己的都不够 30 首（榜单全失败）→ 用剩余自己的歌把队列补到正常长度
+  if (result.length < POOL_SIZE) {
+    result.push(...pickDistinct(shuffle(ownPool), POOL_SIZE - result.length, usedIds, usedSingers))
+  }
   if (!result.length) return null
+
   return {
     pool: shuffle(result),
     sourceDesc: global.i18n.t('roam_source_scene', { name: sceneNames }),
     offline: false,
-    notReady: freshGot == 0,
+    notReady: fresh.length == 0,
   }
 }
 

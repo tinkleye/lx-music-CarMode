@@ -30,8 +30,12 @@ export interface RoamSceneDef {
   descKey: keyof Message
   /** kg 榜单 id（拼成 kg__{id}），多个榜单均分该场景的陌生歌配额 */
   boards: string[]
-  /** 陌生歌占比（0~1），其余配额给自己的歌 */
-  freshRatio: number
+  /**
+   * 该场景的"自己的歌"是否不限方向。
+   * 只有「热门」是这样：热门指当下热度，不限定语种/曲风，用户自己的歌都能算对味。
+   * 其余场景一律按关键词/文字系统筛自己的歌，筛不到就用榜单补。
+   */
+  ownAny?: boolean
   /** 离线关键词：歌名/歌手/专辑名命中任一项即算本场景 */
   keywords: string[]
   /** 部分场景无法靠关键词判断，只能看文字系统 */
@@ -44,15 +48,14 @@ export const ROAM_SCENES: RoamSceneDef[] = [
     titleKey: 'roam_scene_popular_title',
     descKey: 'roam_scene_popular_desc',
     boards: ['31308', '31313', '54848'],
-    freshRatio: 0.7,
     keywords: [],
+    ownAny: true,
   },
   {
     id: 'nostalgia',
     titleKey: 'roam_scene_nostalgia_title',
     descKey: 'roam_scene_nostalgia_desc',
     boards: ['33165'],
-    freshRatio: 0.6,
     keywords: ['粤语', '粵語', '经典', '經典', '金曲', '怀旧', '懷舊', '老歌', '国语', '國語', '年代', '港台'],
   },
   {
@@ -60,7 +63,6 @@ export const ROAM_SCENES: RoamSceneDef[] = [
     titleKey: 'roam_scene_guofeng_title',
     descKey: 'roam_scene_guofeng_desc',
     boards: ['33161'],
-    freshRatio: 0.7,
     keywords: ['古风', '古風', '国风', '國風', '戏腔', '戲腔', '江湖', '侠', '俠', '长安', '長安', '琵琶', '古筝', '古箏', '仙', '琉璃', '红颜', '紅顏'],
   },
   {
@@ -68,7 +70,6 @@ export const ROAM_SCENES: RoamSceneDef[] = [
     titleKey: 'roam_scene_dynamic_title',
     descKey: 'roam_scene_dynamic_desc',
     boards: ['59896', '24971'],
-    freshRatio: 0.7,
     keywords: ['摇滚', '搖滾', '电音', '電音', 'dj', 'remix', '舞曲', '嗨', '混音', '串烧', '串燒', '摇', '搖'],
   },
   {
@@ -76,7 +77,6 @@ export const ROAM_SCENES: RoamSceneDef[] = [
     titleKey: 'roam_scene_western_title',
     descKey: 'roam_scene_western_desc',
     boards: ['31310', '33166'],
-    freshRatio: 0.7,
     keywords: [],
     script: 'latin',
   },
@@ -85,7 +85,6 @@ export const ROAM_SCENES: RoamSceneDef[] = [
     titleKey: 'roam_scene_japan_kr_title',
     descKey: 'roam_scene_japan_kr_desc',
     boards: ['31312', '31311'],
-    freshRatio: 0.7,
     keywords: ['日语', '日語', '韩语', '韓語', '日文', '韩文', '韓文'],
     script: 'kana_hangul',
   },
@@ -94,8 +93,6 @@ export const ROAM_SCENES: RoamSceneDef[] = [
     titleKey: 'roam_scene_calm_title',
     descKey: 'roam_scene_calm_desc',
     boards: ['59899'],
-    // 古典榜在车里容易踩雷（交响、欢乐颂），少掺陌生歌，多给自己的歌
-    freshRatio: 0.4,
     keywords: ['古典', '钢琴', '鋼琴', '纯音乐', '純音樂', '器乐', '器樂', '交响', '交響', '轻音乐', '輕音樂', '提琴', '小提琴', '大提琴'],
   },
   {
@@ -103,7 +100,6 @@ export const ROAM_SCENES: RoamSceneDef[] = [
     titleKey: 'roam_scene_kids_title',
     descKey: 'roam_scene_kids_desc',
     boards: ['65234'],
-    freshRatio: 0.7,
     keywords: ['儿歌', '兒歌', '童谣', '童謠', '儿童', '兒童', '宝宝', '寶寶', '亲子', '親子', '童话', '童話', '幼儿园', '幼兒園'],
   },
 ]
@@ -144,4 +140,21 @@ export const matchSceneOffline = (def: RoamSceneDef, musicInfo: LX.Music.MusicIn
   if (!def.keywords.length) return false
   const text = sceneTextOf(musicInfo)
   return def.keywords.some(word => text.includes(word))
+}
+
+/**
+ * 【v112】六档浓度 = "你自己的歌占多少"。
+ *
+ * v110 套用了一个硬编码的 30%——那是另起一套浓度，跟用户选的档位无关。
+ * 现在统一：场景只管方向（欧美/古风…），浓度只管自己歌与陌生歌的比例。
+ * 场景模式下自己的歌也要按场景筛（见 core/roamScene.ts 的 filterOwnByScenes），
+ * 所以"欧美 + 均衡"= 先挑你自己的英文歌，不够再用欧美榜补。
+ */
+export const MODE_OWN_RATIO: Record<'full' | 'conservative' | 'balanced' | 'explorative' | 'radical' | 'none', number> = {
+  full: 1,
+  conservative: 0.8,
+  balanced: 0.7,
+  explorative: 0.5,
+  radical: 0.2,
+  none: 0,
 }
