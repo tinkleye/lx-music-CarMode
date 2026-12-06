@@ -544,12 +544,18 @@ export const buildSceneRoamPool = async(
   const sceneNames = getSceneNames(defs.map(def => def.id))
 
   const { boards, online } = await ensureSceneBoards(defs)
+  // 最近听过的直接排除（漫游的记录和「不想听」降权的歌手都算）
+  const usedIds = new Set<string>(exclude?.recentIds ?? [])
+  const usedSingers = new Set<string>(exclude?.singers ?? [])
 
   if (!online) {
     const localPool = await buildOfflinePool()
     if (!localPool.length) return null
-    const hits = filterOfflineByScenes(localPool, defs.map(def => def.id))
-    const pool = hits.length >= 10 ? hits : localPool
+    const recentSet = new Set(exclude?.recentIds ?? [])
+    const usable = localPool.filter(m => !recentSet.has(m.id))
+    const base = usable.length >= 10 ? usable : localPool
+    const hits = filterOfflineByScenes(base, defs.map(def => def.id))
+    const pool = hits.length >= 10 ? hits : base
     return {
       pool: shuffle(pool).slice(0, POOL_SIZE),
       sourceDesc: `${sceneNames} · ${global.i18n.t('roam_source_local')}`,
@@ -559,9 +565,6 @@ export const buildSceneRoamPool = async(
   }
 
   const own = shuffle(ownPool)
-  // 最近听过的直接排除（漫游的记录和「不想听」降权的歌手都算）
-  const usedIds = new Set<string>(exclude?.recentIds ?? [])
-  const usedSingers = new Set<string>(exclude?.singers ?? [])
   const result: LX.Music.MusicInfo[] = []
 
   let freshQuota = 0
@@ -630,7 +633,7 @@ export const warmSceneCache = async(ids: RoamSceneId[]) => {
       const cached = boardCache[id]
       if (cached && Date.now() - cached.at < BOARD_TTL) continue
       try {
-        await getBoard(id, true, 0)
+        await getBoard(id, true, 10000)
       } catch (err) {
         console.log('[roam] warm board failed:', id, err)
       }
