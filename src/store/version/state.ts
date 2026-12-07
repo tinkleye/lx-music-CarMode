@@ -21,6 +21,8 @@ export interface InitState {
     isLatest: boolean
     /** 【v89】远程 JSON 的 versionCode，用数字比较版本（versionName 恒定 1.9.4） */
     remoteCode: number | null
+    /** 【v113】本次检查走的更新通道：stable 正式版 / beta 测试版。下载时透传，避免竞态 */
+    channel: 'stable' | 'beta'
     reCheck: boolean
     status: LX.UpdateStatus
   }
@@ -38,6 +40,7 @@ const state: InitState = {
     isUnknown: false,
     isLatest: false,
     remoteCode: null,
+    channel: 'stable',
     status: 'checking',
   },
   ignoreVersion: null,

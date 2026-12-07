@@ -21,7 +21,7 @@ export const checkUpdate = async() => {
   versionActions.setVersionInfo({ status: 'checking' })
   let versionInfo: InitState['versionInfo'] = { ...versionState.versionInfo }
   try {
-    const { version, versionCode: remoteCode, desc, history } = await getVersionInfo()
+    const { version, versionCode: remoteCode, desc, history, channel } = await getVersionInfo()
     versionInfo.newVersion = {
       version,
       desc,
@@ -30,6 +30,8 @@ export const checkUpdate = async() => {
     // 【v89】versionName 永远是 1.9.4，字符串比不出 v88/v89；
     // JSON 里的 versionCode（98）才是真正的版本号，用数字比较。
     versionInfo.remoteCode = typeof remoteCode == 'number' ? remoteCode : null
+    // 【v113】记住本次检查的通道，下载时透传，避免「检查时 stable、点下载时已切 beta」的竞态
+    versionInfo.channel = channel == 'beta' ? 'beta' : 'stable'
   } catch (err) {
     versionInfo.newVersion = {
       version: '0.0.0',
@@ -74,6 +76,7 @@ export const checkUpdate = async() => {
 
 export const downloadUpdate = () => {
   const remoteCode = versionState.versionInfo.remoteCode
+  const channel = versionState.versionInfo.channel
   // 【v92】下载 URL 按 versionCode 拼 car-v{code}，没有 versionCode 就不下载
   if (remoteCode == null) {
     versionActions.setVersionInfo({ status: 'error' })
@@ -84,7 +87,7 @@ export const downloadUpdate = () => {
 
   downloadNewVersion(remoteCode, (total: number, current: number) => {
     versionActions.setProgress({ total, current })
-  }).then(() => {
+  }, channel).then(() => {
     // 【v109】安装器已由 downloadNewVersion 内部拉起，这里只把状态复位。
     // 不再停留在 downloaded（那个状态要求用户点第二次，是"提示升级却装成旧版"的温床）。
     versionActions.setVersionInfo({ status: 'idle' })

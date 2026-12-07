@@ -96,6 +96,12 @@ declare global {
        */
       'common.voiceControlCar': boolean
       /**
+       * 【v113】更新通道：false = 正式版（默认，只收 car-v 正式版）；
+       * true = 测试版（收 car-beta-v 测试版，含每个中间构建）。
+       * 由「设置 → 软件更新」连点当前版本号 5 次切换，不暴露给普通入口。
+       */
+      'common.betaChannel': boolean
+      /**
        * 【v73 C4】合并优质源模式：off / merged
        */
       'source.mergeMode': string

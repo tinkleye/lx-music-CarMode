@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - master
+      - beta
     # 【v92】发布 car-version.json 只需要更新文件，不重新构建 APK
     paths-ignore:
       - 'publish/**'
@@ -111,19 +112,29 @@ jobs:
       # 【v92】一版一 tag：tag 名带 versionCode（car-v101），URL 每版唯一，
       # 彻底避免固定 URL 被 CDN/网络缓存串版（v90→v91 在线更新装回旧包的真因）。
       # App 端按远端 versionCode 拼 releases/download/car-v{code}/lx-music-car-{abi}.apk。
-      - name: 8. 读取 versionCode（生成 Release tag）
+      - name: 8. 读取 versionCode + 决定通道 tag（v113 双通道）
         shell: bash
         run: |
           APP_CODE=$(node -p "require('./package.json').versionCode")
           echo "APP_CODE=$APP_CODE" >> "$GITHUB_ENV"
-          echo "本次 tag: car-v$APP_CODE"
+          # 【v113】master 分支 = 正式版 car-v{code}；beta 分支 / 手动触发 = 测试版 car-beta-v{code}
+          # 群友的 app 只认 car-v{code}，测试版 tag 他们天然看不到，发多少 testing 包都不打扰。
+          if [ "${GITHUB_REF}" = "refs/heads/master" ]; then
+            TAG_PREFIX="car-v"
+            CHANNEL_LABEL="正式版"
+          else
+            TAG_PREFIX="car-beta-v"
+            CHANNEL_LABEL="测试版"
+          fi
+          echo "TAG_PREFIX=$TAG_PREFIX" >> "$GITHUB_ENV"
+          echo "CHANNEL_LABEL=$CHANNEL_LABEL" >> "$GITHUB_ENV"
+          echo "本次 tag: ${TAG_PREFIX}${APP_CODE}（${CHANNEL_LABEL}）"
 
-      - name: 9. 发布到 car-v${{ env.APP_CODE }}（自动更新通道）
-        if: github.ref == 'refs/heads/master'
+      - name: 9. 发布到 ${{ env.TAG_PREFIX }}${{ env.APP_CODE }}（自动更新通道）
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: car-v${{ env.APP_CODE }}
-          name: 车机改造版 v${{ env.APP_CODE }}
+          tag_name: ${{ env.TAG_PREFIX }}${{ env.APP_CODE }}
+          name: 车机改造版 ${{ env.CHANNEL_LABEL }} v${{ env.APP_CODE }}
           body: 自动更新专用产物，可直接覆盖安装。请勿手动下载上游原版覆盖。
           files: android/app/build/outputs/apk/release/lx-music-car-*.apk
           prerelease: true

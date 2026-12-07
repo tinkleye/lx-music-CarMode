@@ -1,4 +1,4 @@
-import { memo, useState, useEffect } from 'react'
+import { memo, useState, useEffect, useRef } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import Section from '../components/Section'
@@ -9,8 +9,11 @@ import { sizeFormate } from '@/utils'
 import { useI18n } from '@/lang'
 import { useVersionDownloadProgressUpdated, useVersionInfo } from '@/store/version/hook'
 import Text from '@/components/common/Text'
-import { showModal } from '@/core/version'
+import { checkUpdate, showModal } from '@/core/version'
 import { appVersionFull } from '@/config/appVersion'
+import { updateSetting } from '@/core/common'
+import settingState from '@/store/setting/state'
+import { toast } from '@/utils/tools'
 
 // 【v93】统一显示四段（1.9.4.102），与系统「应用信息」里的 versionName 一致
 const currentVer = appVersionFull
@@ -24,6 +27,23 @@ export default memo(() => {
   const handleOpenVersionModal = () => {
     // setVersionInfo({ showModal: true })
     showModal()
+  }
+
+  // 【v113】连点当前版本号 5 次（2 秒内）切换更新通道：正式版 / 测试版。
+  // 隐藏入口，普通用户不会碰到；测试者切到测试版即可收到每个 car-beta-v 测试包。
+  const tapRef = useRef({ count: 0, lastAt: 0 })
+  const handleVersionTap = () => {
+    const now = Date.now()
+    const tap = tapRef.current
+    if (now - tap.lastAt > 2000) tap.count = 0
+    tap.lastAt = now
+    tap.count++
+    if (tap.count < 5) return
+    tap.count = 0
+    const nextBeta = !settingState.setting['common.betaChannel']
+    updateSetting({ 'common.betaChannel': nextBeta })
+    toast(nextBeta ? '已切换到测试版更新通道' : '已切换到正式版更新通道', 'short')
+    void checkUpdate()
   }
 
   useEffect(() => {
@@ -66,7 +86,7 @@ export default memo(() => {
       <SubTitle title={title}>
         <View style={styles.desc}>
           <Text size={14}>{t('version_label_latest_ver')}{versionInfo.newVersion?.version}</Text>
-          <Text size={14}>{t('version_label_current_ver')}{currentVer}</Text>
+          <Text size={14} onPress={handleVersionTap}>{t('version_label_current_ver')}{currentVer}</Text>
           {
             tip ? <Text size={14}>{tip}</Text> : null
           }
