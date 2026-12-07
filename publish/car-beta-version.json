@@ -1,6 +1,6 @@
 {
-  "version": "1.9.4.112",
-  "versionCode": 112,
-  "desc": "【测试通道】当前暂无测试版，看到的仍是正式版 112。\n\n测试版会通过 car-beta-v* 标签单独发布，只有切到测试通道（设置 → 软件更新 → 连点「当前版本」5 次）才能收到。群友的正式版通道完全看不到测试版。\n\n发测试版时：把这里的 version / versionCode / desc 改成该测试版信息，并把 beta 分支推到 GitHub 触发构建（会生成 car-beta-v{versionCode} 标签）。",
+  "version": "1.9.4.113",
+  "versionCode": 113,
+  "desc": "【测试通道】当前暂无测试版，你已安装最新版本 113。\n\n测试版会通过 car-beta-v* 标签单独发布，只有切到测试通道（设置 → 软件更新 → 连点「当前版本」5 次）才能收到。群友的正式版通道完全看不到测试版。\n\n发测试版时：把这里的 version / versionCode / desc 改成该测试版信息，并把 beta 分支推到 GitHub 触发构建（会生成 car-beta-v{versionCode} 标签）。",
   "history": []
 }
