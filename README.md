@@ -1,117 +1,89 @@
-<p align="center"><a href="https://github.com/lyswhut/lx-music-mobile"><img width="200" src="https://github.com/lyswhut/lx-music-mobile/blob/master/doc/images/icon.png" alt="lx-music logo"></a></p>
+<p align="center"><a href="https://github.com/lyswhut/lx-music-mobile"><img width="160" src="https://github.com/lyswhut/lx-music-mobile/blob/master/doc/images/icon.png" alt="LX Music logo"></a></p>
 
-<h1 align="center">LX Music 移动版</h1>
+<h1 align="center">车载音乐 · LX Music 车机改造版</h1>
 
 <p align="center">
-  <a href="https://github.com/lyswhut/lx-music-mobile/releases"><img src="https://img.shields.io/github/release/lyswhut/lx-music-mobile" alt="Release version"></a>
-  <a href="https://github.com/lyswhut/lx-music-mobile/actions/workflows/release.yml"><img src="https://github.com/lyswhut/lx-music-mobile/workflows/Build/badge.svg" alt="Build status"></a>
-  <a href="https://github.com/lyswhut/lx-music-mobile/actions/workflows/beta-pack.yml"><img src="https://github.com/lyswhut/lx-music-mobile/workflows/Build%20Beta/badge.svg" alt="Build status"></a>
-  <a href="https://github.com/facebook/react-native"><img src="https://img.shields.io/github/package-json/dependency-version/lyswhut/lx-music-mobile/react-native/master" alt="React native version"></a>
-  <!-- <a href="https://github.com/lyswhut/lx-music-mobile/releases"><img src="https://img.shields.io/github/downloads/lyswhut/lx-music-mobile/latest/total" alt="Downloads"></a> -->
-  <a href="https://github.com/lyswhut/lx-music-mobile/tree/dev"><img src="https://img.shields.io/github/package-json/v/lyswhut/lx-music-mobile/dev" alt="Dev branch version"></a>
-  <!-- <a href="https://github.com/lyswhut/lx-music-mobile/blob/master/LICENSE"><img src="https://img.shields.io/github/license/lyswhut/lx-music-mobile" alt="License"></a> -->
+  <a href="https://github.com/tinkleye/lx-music-CarMode/releases"><img src="https://img.shields.io/github/v/release/tinkleye/lx-music-CarMode?label=当前版本" alt="Release"></a>
+  <a href="https://github.com/tinkleye/lx-music-CarMode/releases"><img src="https://img.shields.io/github/downloads/tinkleye/lx-music-CarMode/total?label=下载量" alt="Downloads"></a>
+  <a href="https://github.com/tinkleye/lx-music-CarMode/actions/workflows/fullscreen-build.yml"><img src="https://github.com/tinkleye/lx-music-CarMode/actions/workflows/fullscreen-build.yml/badge.svg" alt="Build"></a>
+  <img src="https://img.shields.io/badge/平台-Android%205%2B-3ddc84" alt="Android">
+  <img src="https://img.shields.io/badge/协议-Apache--2.0-blue" alt="License">
 </p>
 
-<p align="center">一个基于 React Native 开发的音乐软件</p>
+<p align="center"><em>为车机大屏而改：全屏沉浸 · 语音控歌 · 歌曲漫游 · 本地无损 · 双通道更新</em></p>
 
-## 说明
+> [!IMPORTANT]
+> 本项目是 **[lyswhut/lx-music-mobile](https://github.com/lyswhut/lx-music-mobile)** 的个人车机改造 fork，由车友交流群自用与分享，**与原作者无关**。
+> 原版的代码、功能与协议版权归原作者所有，本项目只在原版之上做车机场景改造，并完整保留原作者的贡献与协议。
+> 本项目**不提供、不分发任何音乐资源**，歌曲来自使用者自行配置的音源，请尊重版权、支持正版。
 
-所用技术栈：
+## 这是什么
 
-- React Native
-- Redux
+原版 LX Music 在车机上用，有几个绕不开的痛点：系统状态栏/导航栏占地方、触控目标太小、开车时没法安全操作、本地下载的歌不好找。
 
-已支持的平台：
+本版针对这些场景做了一套**可一键开关**的改造：**勾选「车机模式」进入全屏车机界面，取消勾选即恢复原版**。不改动原版的音源、账号、歌单、同步等核心能力，装包可直接覆盖原版，音源/列表/设置全部保留。
 
-- Android 5 及以上
+## 相对上游的主要改动
 
-***注：目前没有计划支持 iOS 和 HarmonyOS NEXT**。*<br>
-*桌面版项目地址：<https://github.com/lyswhut/lx-music-desktop>*<br>
-*LX Music 项目发展调整与新项目计划：https://github.com/lyswhut/lx-music-desktop/issues/1912*
+只列本仓库在原创之上新增或重做的部分（按使用频率排序）：
 
-软件变化请查看[更新日志](https://github.com/lyswhut/lx-music-mobile/blob/master/CHANGELOG.md)。
+| 模块 | 说明 |
+| --- | --- |
+| **车机全屏模式** | 隐藏状态栏与导航栏、全屏沉浸布局，界面元素按车机大屏重排；一个开关控制，取消即恢复原版。 |
+| **语音搜歌 / 语音控制** | 接入车机语音通道，支持语音搜歌、播放/暂停、切歌、换一批；另有免唤醒词通道。首次使用需按提示授予日志读取权限并**完全重开 app**。 |
+| **歌曲漫游** | 按 8 种场景（热门/怀旧/国风/动感/欧美/日韩/舒缓/儿歌）多选推荐，自动识别口味、记住跳过与听完的行为，越用越准；离线时用已下载歌曲兜底。 |
+| **本地无损播放** | 支持扫描本地音乐，含 APE / DSD 等无损格式；U 盘歌曲可用。 |
+| **双通道更新** | 正式版推送所有用户，测试版只发给测试者。版本号共用一条递增序列，测试版验证通过后补打正式标签即转正。 |
+| **稳定与兼容** | 固定签名，覆盖安装不丢数据；三个 ABI 分别出包（arm64-v8a / armeabi-v7a / universal），universal 版修复过低版本降级安装报错。 |
 
-软件下载请查看 [GitHub Releases](https://github.com/lyswhut/lx-music-mobile/releases)。
+### 双通道更新怎么用
 
-使用常见问题请参阅[移动版常见问题](https://lyswhut.github.io/lx-music-doc/mobile/faq)。
+- **普通用户**：无需任何操作。默认在正式通道，只会收到经过验证的正式版。
+- **测试者**：设置 → 软件更新 → 在「当前版本」那行**连点 5 次**（2 秒内）切到测试通道，即可收到每个测试包；再连点 5 次切回正式版。
+- **测试通道标识**：处于测试通道时，版本弹窗会常驻显示"当前通道：测试版"。
 
-目前本项目的原始发布地址只有 [**GitHub**](https://github.com/lyswhut/lx-music-mobile/releases)，其他渠道均为第三方转载发布，与本项目无关！
+发版规则：测试版打 `car-beta-v{code}` 标签、正式版打 `car-v{code}` 标签，版本号共用一条递增序列。
 
-为了提高使用门槛，本软件内的默认设置、UI 操作不以新手友好为目标，所以使用前建议先根据你的喜好浏览调整一遍软件设置，阅读一遍[音乐播放列表机制](https://lyswhut.github.io/lx-music-doc/mobile/faq/playlist)。
+## 下载与安装
 
-### 数据同步服务
+前往 [Releases](https://github.com/tinkleye/lx-music-CarMode/releases) 下载，按设备选包：
 
-从 v1.0.0 起，我们发布了一个独立的[数据同步服务](https://github.com/lyswhut/lx-music-sync-server#readme)。如果你有服务器，可以将其部署到服务器上作为私人多端同步服务使用，详情看该项目说明。
+- **arm64-v8a.apk** —— 绝大多数车机 / 手机，优先选这个
+- **armeabi-v7a.apk** —— 较老设备
+- **universal.apk** —— 不确定架构时的兜底包
 
-## 贡献代码
+直接覆盖安装即可，音源、列表、设置都保留，语音权限沿用无需重新授权。
 
-本项目欢迎 PR，但为了 PR 能顺利合并，需要注意以下几点：
+> 若车机的应用市场拦截"未知来源安装"，在系统设置里给本 app 勾选一次允许安装即可。
 
-- 对于添加新功能的 PR，建议在提交 PR 前先创建 Issue 进行说明，以确认该功能是否确实需要；
-- 对于修复 bug 的 PR，请提供修复前后的说明及重现方式；
-- 对于其他类型的 PR，则适当附上说明。
+## 仓库关系
 
-贡献代码步骤：
+```text
+lyswhut/lx-music-mobile                      原版（上游，原作者维护）
+   └── tinkleye/lx-music-CarMode             本仓库：车机改造版
+```
 
-1. 参照[源码使用方法](https://lyswhut.github.io/lx-music-doc/mobile/use-source-code)设置开发环境；
-2. 克隆本仓库代码并切换至 `dev` 分支进行开发；
-3. 提交 PR 至 `dev` 分支。
+- 源码、Issue、安装包都在本仓库，默认分支 `master`
+- `master` 分支构建正式版，`beta` 分支构建测试版
+- 想同步上游改动：`git remote add upstream https://github.com/lyswhut/lx-music-mobile.git` 后自行 `fetch` / `merge`
 
-<!--
-## 用户界面
+## 致谢
 
-<p><img width="100%" src="https://github.com/lyswhut/lx-music-mobile/blob/master/doc/images/app.png" alt="lx-music mobile UI"></p> -->
+本项目完全建立在 [lyswhut/lx-music-mobile](https://github.com/lyswhut/lx-music-mobile) 之上，感谢原作者 lyswhut 及所有上游贡献者开源出这样一个扎实、可扩展的音乐播放器。没有上游的打底，就没有这个车机改造版。上游的文档与 FAQ 依然适用：
 
-## 项目协议
+- [LX Music 官方文档](https://lyswhut.github.io/lx-music-doc/)
+- [移动版常见问题](https://lyswhut.github.io/lx-music-doc/mobile/faq/)
+- [音乐播放列表机制](https://lyswhut.github.io/lx-music-doc/mobile/faq/playlist)
 
-本项目基于 [Apache License 2.0](https://github.com/lyswhut/lx-music-mobile/blob/master/LICENSE) 许可证发行，以下协议是对于 Apache License 2.0 的补充，如有冲突，以以下协议为准。
+同时感谢车友交流群里有问题的每一位朋友。
 
----
+## 协议
 
-*词语约定：本协议中的“本项目”指 LX Music（洛雪音乐）移动版项目；“使用者”指签署本协议的使用者；“官方音乐平台”指对本项目内置的包括酷我、酷狗、咪咕等音乐源的官方平台统称；“版权数据”指包括但不限于图像、音频、名字等在内的他人拥有所属版权的数据。*
+本项目沿用上游的 [Apache License 2.0](./LICENSE)。以下补充协议来自原版，同样适用：
 
-### 一、数据来源
+- 本项目**不内置任何版权音乐资源**，歌曲来自使用者自行配置的音源；使用者应在 24 小时内清除使用过程中产生的版权数据。
+- 本项目仅用于技术学习与个人设备体验，**不接受任何商业合作与捐赠**。
+- 禁止在违反当地法律法规的情况下使用；音乐平台不易，请尊重版权，支持正版。
+- 若你使用了本项目，即代表你接受上述协议。
 
-1.1 本项目的各官方平台在线数据来源原理是从其公开服务器中拉取数据（与未登录状态在官方平台 APP 获取的数据相同），经过对数据简单地筛选与合并后进行展示，因此本项目不对数据的合法性、准确性负责。
-
-1.2 本项目本身没有获取某个音频数据的能力，本项目使用的在线音频数据来源来自软件设置内“自定义源”设置所选择的“源”返回的在线链接。例如播放某首歌，本项目所做的只是将希望播放的歌曲名、艺术家等信息传递给“源”，若“源”返回了一个链接，则本项目将认为这就是该歌曲的音频数据而进行使用，至于这是不是正确的音频数据本项目无法校验其准确性，所以使用本项目的过程中可能会出现希望播放的音频与实际播放的音频不对应或者无法播放的问题。
-
-1.3 本项目的非官方平台数据（例如“我的列表”内列表）来自使用者本地系统或者使用者连接的同步服务，本项目不对这些数据的合法性、准确性负责。
-
-### 二、版权数据
-
-2.1 使用本项目的过程中可能会产生版权数据。对于这些版权数据，本项目不拥有它们的所有权。为了避免侵权，使用者务必在 **24 小时内** 清除使用本项目的过程中所产生的版权数据。
-
-### 三、音乐平台别名
-
-3.1 本项目内的官方音乐平台别名为本项目内对官方音乐平台的一个称呼，不包含恶意。如果官方音乐平台觉得不妥，可联系本项目更改或移除。
-
-### 四、资源使用
-
-4.1 本项目内使用的部分包括但不限于字体、图片等资源来源于互联网。如果出现侵权可联系本项目移除。
-
-### 五、免责声明
-
-5.1 由于使用本项目产生的包括由于本协议或由于使用或无法使用本项目而引起的任何性质的任何直接、间接、特殊、偶然或结果性损害（包括但不限于因商誉损失、停工、计算机故障或故障引起的损害赔偿，或任何及所有其他商业损害或损失）由使用者负责。
-
-### 六、使用限制
-
-6.1 本项目完全免费，且开源发布于 GitHub 面向全世界人用作对技术的学习交流。本项目不对项目内的技术可能存在违反当地法律法规的行为作保证。
-
-6.2 **禁止在违反当地法律法规的情况下使用本项目。** 对于使用者在明知或不知当地法律法规不允许的情况下使用本项目所造成的任何违法违规行为由使用者承担，本项目不承担由此造成的任何直接、间接、特殊、偶然或结果性责任。
-
-### 七、版权保护
-
-7.1 音乐平台不易，请尊重版权，支持正版。
-
-### 八、非商业性质
-
-8.1 本项目仅用于对技术可行性的探索及研究，不接受任何商业（包括但不限于广告等）合作及捐赠。
-
-### 九、接受协议
-
-9.1 若你使用了本项目，即代表你接受本协议。
-
----
-
-若对此有疑问请 mail to: lyswhut+qq.com (请将 `+` 替换成 `@`)
+完整协议原文见 [LICENSE](./LICENSE) 与上游 README；疑问可联系原作者（上游 README 末尾有联系方式）。
