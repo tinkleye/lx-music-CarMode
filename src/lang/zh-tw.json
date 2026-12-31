@@ -955,5 +955,8 @@
   "user_api_auto_switched_hint": "上次主源「{from}」取址失敗，已自動切換到「{to}」",
   "user_api_auto_switched_restore": "切回原主源",
   "player__get_url_timeout": "取得歌曲連結逾時",
-  "roam_offline_no_local": "目前離線，且沒有本地或已下載的歌曲"
+  "roam_offline_no_local": "目前離線，且沒有本地或已下載的歌曲",
+  "version_err_not_found": "下載失敗：該版本的安裝包不存在（404）",
+  "version_err_http": "下載失敗（HTTP {code}）",
+  "version_err_timeout": "下載逾時，請檢查網路後重試"
 }

@@ -955,5 +955,8 @@
   "user_api_auto_switched_hint": "Primary source \"{from}\" failed last time; automatically switched to \"{to}\"",
   "user_api_auto_switched_restore": "Switch back",
   "player__get_url_timeout": "Timed out getting song link",
-  "roam_offline_no_local": "Offline and no local or downloaded songs available"
+  "roam_offline_no_local": "Offline and no local or downloaded songs available",
+  "version_err_not_found": "Download failed: package for this version does not exist (404)",
+  "version_err_http": "Download failed (HTTP {code})",
+  "version_err_timeout": "Download timed out. Check the network and retry"
 }

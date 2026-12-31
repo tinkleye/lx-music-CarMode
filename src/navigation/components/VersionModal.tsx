@@ -134,7 +134,8 @@ const VersionModal = ({ componentId }: { componentId: string }) => {
           break
         case 'error':
           setTitle(t('version_title_failed'))
-          setTip(t('version_tip_failed'))
+          // 【v115】下载失败时显示具体原因（404 / 超时 / 校验不符），不再只有一句通用提示
+          setTip(versionInfo.errorMessage || t('version_tip_failed'))
           ignoreBtnConfig.show = true
           ignoreBtnConfig.disabled = false
           setConfirmBtn({ text: t('version_btn_failed'), show: true, disabled: false })

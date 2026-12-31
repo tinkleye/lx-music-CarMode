@@ -37,19 +37,24 @@ const CAR_REPO = 'tinkleye/lx-music-CarMode'
  *   所以测试版发多少个 Release，群友都收不到提示——不用给群友发新版本，零风险。
  * - 版本号共用一条递增序列：测试版 N 通过后，把同一个包再打一个 car-vN 标签即转正。
  *   转正后测试版客户端本地 code 已是 N，稳定通道也是 N，不会重复提示；群友则从旧版一次跳到 N。
+ * 【v115】测试通道不再「只看 car-beta-v*」：星标版本（正式版）也参与比较，取版本号大的那个。
+ *   否则每次正式版发布，测试通道都会看到占位 JSON 的号码却拼出 car-beta-vN 的地址 → 404。
+ *   命中哪个前缀由 getReleaseInfo 的 isBeta 决定，下载与说明都跟着它走。
  */
 const CHANNEL_CONFIG = {
   stable: {
     jsonName: 'car-version.json',
-    tagRe: /^car-v(\d+)$/,
     tagPrefix: 'car-v',
   },
   beta: {
     jsonName: 'car-beta-version.json',
-    tagRe: /^car-beta-v(\d+)$/,
     tagPrefix: 'car-beta-v',
   },
 }
+
+// 标签正则：稳定版只看 car-v{N}；测试版额外看 car-beta-v{N}
+const STABLE_TAG_RE = /^car-v(\d+)$/
+const BETA_TAG_RE = /^car-beta-v(\d+)$/
 
 // 通道从设置读取，默认稳定版。放在 version.js 内部读，core 层调用签名无需改动。
 const getChannel = () => settingState?.setting?.['common.betaChannel'] ? 'beta' : 'stable'
@@ -124,33 +129,41 @@ const getJsonInfo = async(addresses, index = 0) => {
  * 【v97】从 GitHub Releases 列表里取最大的 car-v{code}。
  * 只用 tag 名做判据，不信任 created_at（补发旧 tag 时 latest 会指错）。
  * 【v113】按通道换 tag 正则：稳定版只认 car-v*，测试版只认 car-beta-v*，互不串台。
+ * 【v115】测试通道同时看 car-beta-v* 与 car-v*，取版本号最大的那个，isBeta 标明命中的前缀。
  */
-const getReleaseInfo = async(channelConfig) => {
+const getReleaseInfo = async(channel) => {
   return request(RELEASE_API).then(list => {
     if (!Array.isArray(list)) throw new Error('failed')
     let best = null
     for (const rel of list) {
-      const m = channelConfig.tagRe.exec(rel && rel.tag_name ? rel.tag_name : '')
-      if (!m) continue
-      const code = Number(m[1])
+      const tag = rel && typeof rel.tag_name == 'string' ? rel.tag_name : ''
+      let code = null
+      let isBeta = false
+      const betaMatch = BETA_TAG_RE.exec(tag)
+      if (betaMatch) {
+        // 稳定通道不认 beta 标签
+        if (channel != 'beta') continue
+        isBeta = true
+        code = Number(betaMatch[1])
+      } else {
+        const stableMatch = STABLE_TAG_RE.exec(tag)
+        if (!stableMatch) continue
+        code = Number(stableMatch[1])
+      }
       if (!Number.isFinite(code)) continue
-      if (!best || code > best.code) best = { code, rel }
+      if (!best || code > best.code) best = { code, isBeta }
     }
     if (!best) throw new Error('no matching tag')
-    return {
-      code: best.code,
-      desc: typeof best.rel.body == 'string' ? best.rel.body : '',
-    }
+    return { code: best.code, isBeta: best.isBeta }
   })
 }
 
 export const getVersionInfo = async() => {
   const channel = getChannel()
-  const channelConfig = CHANNEL_CONFIG[channel]
-  const [jsonInfo, apiInfo] = await Promise.all([
-    getJsonInfo(buildAddress(channelConfig.jsonName)).catch(() => null),
-    getReleaseInfo(channelConfig).catch(() => null),
-  ])
+  // 【v115】先拿权威的标签（决定版本号与前缀），再按「命中前缀」读对应通道的说明 JSON
+  const apiInfo = await getReleaseInfo(channel).catch(() => null)
+  const downloadChannel = apiInfo ? (apiInfo.isBeta ? 'beta' : 'stable') : channel
+  const jsonInfo = await getJsonInfo(buildAddress(CHANNEL_CONFIG[downloadChannel].jsonName)).catch(() => null)
   if (!jsonInfo && !apiInfo) throw new Error('failed')
 
   const jsonCode = jsonInfo && typeof jsonInfo.versionCode == 'number' ? jsonInfo.versionCode : null
@@ -164,12 +177,12 @@ export const getVersionInfo = async() => {
   const version = jsonCode === remoteCode && jsonInfo.version
     ? jsonInfo.version
     : `${appBaseVersion}.${remoteCode}`
-  const desc = jsonCode === remoteCode && jsonInfo.desc
-    ? jsonInfo.desc
-    : (apiInfo && apiInfo.desc ? apiInfo.desc : '')
+  // 【v115】说明只认「与版本号同前缀的 JSON」：正式版用 car-version.json，测试版用 car-beta-version.json。
+  // 不再退回 release 正文（CI 写的是固定占位文本），拿不到就当没有说明。
+  const desc = jsonCode === remoteCode && jsonInfo && jsonInfo.desc ? jsonInfo.desc : ''
   const history = jsonInfo && Array.isArray(jsonInfo.history) ? jsonInfo.history : []
 
-  return { version, versionCode: remoteCode, desc, history, channel }
+  return { version, versionCode: remoteCode, desc, history, channel, downloadChannel }
 }
 
 const getTargetAbi = async() => {
@@ -203,15 +216,12 @@ const APK_SAVE_PATH = temporaryDirectoryPath + '/lx-music-car.apk'
  *
  * 【v113】channel 由调用方从检查结果透传，避免「检查时是稳定通道、点击下载时已切到测试通道」
  * 的竞态导致拼出不存在的 URL。默认 stable 保持向后兼容。
+ * 【v115】channel 改为传入「命中标签的通道」（getVersionInfo 返回的 downloadChannel），
+ * 测试通道命中正式版标签时会拿到 stable，下载地址才对得上真实的标签。
  */
 export const downloadNewVersion = async(versionCode, onDownload = noop, channel = 'stable') => {
   if (typeof versionCode != 'number' || !Number.isFinite(versionCode)) throw new Error('invalid versionCode')
   const abi = normalizeAbi(await getTargetAbi())
-  const tagPrefix = (CHANNEL_CONFIG[channel] ?? CHANNEL_CONFIG.stable).tagPrefix
-  // 【v92】一版一 tag：URL 随 versionCode 变化，彻底绕开固定 URL 的 CDN 缓存串版。
-  // 【v113】测试版 tag 前缀为 car-beta-v，稳定版为 car-v。
-  const url = `https://github.com/${CAR_REPO}/releases/download/${tagPrefix}${versionCode}/lx-music-car-${abi}.apk`
-  console.log(`[update] channel=${channel} versionCode=${versionCode} abi=${abi} url=${url}`)
   // 该 abi 包在 manifest 里的真实 versionCode（gradle 放大 1000 倍再加 abi 偏移）
   const expectedCode = versionCode * 1000 + (ABI_BITS[abi] ?? 0)
 
@@ -219,26 +229,44 @@ export const downloadNewVersion = async(versionCode, onDownload = noop, channel 
     stopDownload(downloadJobId)
     downloadJobId = null
   }
+
   // 下载前清掉残留包：RNFS 遇到非 2xx 不抛错，旧文件留着会被误当成本次下载结果
-  try {
-    if (await existsFile(APK_SAVE_PATH)) await unlink(APK_SAVE_PATH)
-  } catch (err) {}
+  const clearApk = async() => {
+    try {
+      if (await existsFile(APK_SAVE_PATH)) await unlink(APK_SAVE_PATH)
+    } catch (err) {}
+  }
 
-  const { jobId, promise } = downloadFile(url, APK_SAVE_PATH, {
-    progressInterval: 500,
-    connectionTimeout: 20000,
-    readTimeout: 30000,
-    begin({ statusCode, contentLength }) {
-      onDownload(contentLength, 0)
-    },
-    progress({ contentLength, bytesWritten }) {
-      onDownload(contentLength, bytesWritten)
-    },
-  })
-  downloadJobId = jobId
+  // 按 tag 前缀下载一次，返回 RNFS 结果（含 statusCode / bytesWritten）
+  const fetchApk = async(tagPrefix) => {
+    await clearApk()
+    // 【v92】一版一 tag：URL 随 versionCode 变化，彻底绕开固定 URL 的 CDN 缓存串版。
+    // 【v113】测试版 tag 前缀为 car-beta-v，稳定版为 car-v。
+    const url = `https://github.com/${CAR_REPO}/releases/download/${tagPrefix}${versionCode}/lx-music-car-${abi}.apk`
+    console.log(`[update] channel=${channel} versionCode=${versionCode} abi=${abi} url=${url}`)
+    const { jobId, promise } = downloadFile(url, APK_SAVE_PATH, {
+      progressInterval: 500,
+      connectionTimeout: 20000,
+      readTimeout: 30000,
+      begin({ statusCode, contentLength }) {
+        onDownload(contentLength, 0)
+      },
+      progress({ contentLength, bytesWritten }) {
+        onDownload(contentLength, bytesWritten)
+      },
+    })
+    downloadJobId = jobId
+    return promise
+  }
 
   try {
-    const res = await promise
+    let res = await fetchApk((CHANNEL_CONFIG[channel] ?? CHANNEL_CONFIG.stable).tagPrefix)
+    // 【v115】测试通道兜底：Release API 不可达时拿不到标签前缀（downloadChannel 退回 beta），
+    // 若这个号只有正式标签（没有 car-beta-vN），beta 前缀会 404 → 换正式前缀再试一次
+    if (channel == 'beta' && res.statusCode == 404) {
+      console.log('[update] beta tag not found, retry stable prefix')
+      res = await fetchApk(CHANNEL_CONFIG.stable.tagPrefix)
+    }
     if (res.statusCode != 200 || !(res.bytesWritten > 0)) {
       throw new Error(`下载失败 status=${res.statusCode} bytes=${res.bytesWritten}`)
     }
