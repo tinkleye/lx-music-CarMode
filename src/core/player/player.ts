@@ -33,6 +33,15 @@ import { addDislikeInfo } from '@/core/dislikeList'
 import { isBlockedMusic, addBlockSinger } from '@/core/blockList'
 import { getMusicQualityFallback, clearQualityFallback } from '@/core/music/qualityFallback'
 import { getGroupQueueNextInfo, clearGroupQueue } from './groupQueue'
+import {
+  URL_TOTAL_TIMEOUT,
+  ERR_NO_SOURCE,
+  ERR_MAIN_INIT_FAILED,
+  ERR_URL_TIMEOUT,
+  createUrlTimeoutError,
+  withDeadline,
+} from '@/core/music/utils'
+import { guideToImportSource } from '@/core/music/noSourceGuide'
 
 // import { checkMusicFileAvailable } from '@renderer/utils/music'
 
@@ -98,8 +107,17 @@ const delayRetry = async(musicInfo: LX.Music.MusicInfo | LX.Download.ListItem, i
     }
   })
 }
-const getMusicPlayUrl = async(musicInfo: LX.Music.MusicInfo | LX.Download.ListItem, isRefresh = false, isRetryed = false, qualityOverride?: LX.Quality): Promise<string | null> => {
+// 【v114】确定性失败（没导源 / 主源不可用 / 已超时 / 缺平台实现）：重跑整条链也不会成功，不浪费预算
+const isDeterministicErr = (err: any): boolean => {
+  const code = err?.code
+  if (code == ERR_NO_SOURCE || code == ERR_MAIN_INIT_FAILED || code == ERR_URL_TIMEOUT) return true
+  const msg = String(err?.message ?? '')
+  return msg == 'source init failed' || msg.startsWith('Api is not found')
+}
+
+const getMusicPlayUrl = async(musicInfo: LX.Music.MusicInfo | LX.Download.ListItem, isRefresh = false, isRetryed = false, qualityOverride?: LX.Quality, deadlineAt = Date.now() + URL_TOTAL_TIMEOUT): Promise<string | null> => {
   // this.musicInfo.url = await getMusicPlayUrl(targetSong, type)
+  if (deadlineAt - Date.now() <= 0) throw createUrlTimeoutError()
   // 【v69】复用预取地址：预取成功过且是同一首歌，直接秒播跳过取址（重试/刷新不适用）
   if (!isRefresh && !isRetryed) {
     const preloadedUrl = consumePreloadCache(musicInfo)
@@ -118,22 +136,28 @@ const getMusicPlayUrl = async(musicInfo: LX.Music.MusicInfo | LX.Download.ListIt
   // const type = getPlayType(settingState.setting['player.isPlayHighQuality'], musicInfo)
   let toggleMusicInfo = ('progress' in musicInfo ? musicInfo.metadata.musicInfo : musicInfo).meta.toggleMusicInfo
 
-  return (toggleMusicInfo ? getMusicUrl({
+  const attempt: Promise<string> = (toggleMusicInfo ? getMusicUrl({
     musicInfo: toggleMusicInfo,
     quality: qualityOverride,
     isRefresh,
     allowToggleSource: false,
-  }) : Promise.reject(new Error('not found'))).catch(async() => {
+    deadlineAt,
+  }) : Promise.reject(new Error('not found'))).catch(async(err: any) => {
+    if (isDeterministicErr(err)) throw err
     return getMusicUrl({
       musicInfo,
       quality: qualityOverride,
       isRefresh,
+      deadlineAt,
       onToggleSource(mInfo) {
         if (diffCurrentMusicInfo(musicInfo)) return
         setStatusText(global.i18n.t('toggle_source_try'))
       },
     })
-  }).then(url => {
+  })
+
+  // 【v114】整次尝试受同一截止时间约束（被放弃的底层请求继续后台跑完，结果丢弃）
+  return withDeadline(attempt, deadlineAt).then(url => {
     if (global.lx.isPlayedStop || diffCurrentMusicInfo(musicInfo)) return null
 
     return url
@@ -145,7 +169,10 @@ const getMusicPlayUrl = async(musicInfo: LX.Music.MusicInfo | LX.Download.ListIt
 
     if (err.message == requestMsg.tooManyRequests) return delayRetry(musicInfo, isRefresh)
 
-    if (!isRetryed) return getMusicPlayUrl(musicInfo, isRefresh, true)
+    // 【v114】剩余预算 ≥3 秒且不是确定性失败，才整链重跑一次（共享同一份 16 秒预算）
+    if (!isRetryed && !isDeterministicErr(err) && deadlineAt - Date.now() >= 3000) {
+      return getMusicPlayUrl(musicInfo, isRefresh, true, undefined, deadlineAt)
+    }
 
     throw err
   })
@@ -156,20 +183,29 @@ export const setMusicUrl = (musicInfo: LX.Music.MusicInfo | LX.Download.ListItem
   if (!diffCurrentMusicInfo(musicInfo)) return
   if (cancelDelayRetry) cancelDelayRetry()
   global.lx.gettingUrlId = createGettingUrlId(musicInfo)
-  void getMusicPlayUrl(musicInfo, isRefresh).then((url) => {
+  // 【v114】整首歌共用一份 16 秒取址预算（含重试与音质降级）
+  const deadlineAt = Date.now() + URL_TOTAL_TIMEOUT
+  void getMusicPlayUrl(musicInfo, isRefresh, false, undefined, deadlineAt).then((url) => {
     if (!url) return
     clearQualityFallback(musicInfo)
     setResource(musicInfo, url, playerState.progress.nowPlayTime)
   }).catch((err: any) => {
     console.log(err)
+    // 【v114】没导音源 / 主源不可用：明确提示并引导去设置导入，不再空转音质降级与自动下一曲
+    if (err?.code == ERR_NO_SOURCE || err?.code == ERR_MAIN_INIT_FAILED) {
+      setStatusText(err.message as string)
+      global.app_event.error()
+      guideToImportSource(err.message as string)
+      return
+    }
     // 【v42】播放失败自动恢复：重试链走完仍失败，降一档音质再试一次；
     // 降级成功直接续播，仍失败才走原有的错误提示 + 5 秒后自动下一曲
-    const fallbackQuality = getMusicQualityFallback(musicInfo)
+    const fallbackQuality = deadlineAt - Date.now() >= 1000 ? getMusicQualityFallback(musicInfo) : null
     if (fallbackQuality) {
       setStatusText(global.i18n.t('player__url_fallback_quality', {
         quality: fallbackQuality.label,
       }))
-      void getMusicPlayUrl(musicInfo, true, false, fallbackQuality.quality).then((fallbackUrl) => {
+      void getMusicPlayUrl(musicInfo, true, false, fallbackQuality.quality, deadlineAt).then((fallbackUrl) => {
         if (!fallbackUrl) return
         setResource(musicInfo, fallbackUrl, playerState.progress.nowPlayTime)
         toast(global.i18n.t('player__url_fallback_done', { quality: fallbackQuality.label }))

@@ -774,6 +774,7 @@
   "version_label_current_ver": "目前版本：",
   "version_label_history": "歷史版本：",
   "version_label_latest_ver": "最新版本：",
+  "version_label_channel_beta": "目前通道：測試版（連點目前版本 5 次切回正式版）",
   "version_tip_checking": "檢查更新中...⏳",
   "version_tip_downloaded": "安裝包已經下載完畢。",
   "version_tip_failed": "更新沒有完成，可點「重試」；多次失敗建議到專案位址手動下載安裝檔。",
@@ -946,5 +947,13 @@
   "download_setting_dir_authorize_failed": "授權失敗，請重試",
   "download_all_files_need": "請授予「所有檔案存取」權限，否則無法下載到 U 盤或公共目錄。",
   "version_tip_unknown_source": "若安裝時提示「禁止安裝未知來源應用程式」，請到車機設定 → 應用程式 → LX 音樂 → 允許安裝未知應用程式（只需設定一次）；也可以到交流群手動下載安裝包。",
-  "version_err_not_apk": "下載到的內容不是安裝包"
+  "version_err_not_apk": "下載到的內容不是安裝包",
+  "user_api_no_source_tip": "還沒有匯入音源，請先到 設定 → 基礎設定 → 音源 匯入自訂音源",
+  "user_api_no_source_go_settings": "前往設定",
+  "user_api_main_init_failed_tip": "主源初始化失敗，且沒有可用的備用源，請到 設定 → 基礎設定 → 音源 檢查",
+  "user_api_auto_switched_main": "主源取址失敗，已自動切換到備用源「{name}」",
+  "user_api_auto_switched_hint": "上次主源「{from}」取址失敗，已自動切換到「{to}」",
+  "user_api_auto_switched_restore": "切回原主源",
+  "player__get_url_timeout": "取得歌曲連結逾時",
+  "roam_offline_no_local": "目前離線，且沒有本地或已下載的歌曲"
 }

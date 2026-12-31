@@ -430,6 +430,9 @@ const probeOnline = (timeoutMs = 3000) => new Promise<boolean>(resolve => {
   }
 })
 
+/** 【v114】对外暴露在线探测（复用 60 秒缓存与 3 秒超时），供 roam.ts 判断是否走离线路由 */
+export const isOnlineNow = (timeoutMs = 3000): Promise<boolean> => probeOnline(timeoutMs)
+
 const saveBoard = (boardId: string, list: LX.Music.MusicInfo[]) => {
   boardCache[boardId] = { at: Date.now(), list: list.slice(0, BOARD_END) }
   void saveData(BOARD_CACHE_KEY, boardCache).catch(() => {})

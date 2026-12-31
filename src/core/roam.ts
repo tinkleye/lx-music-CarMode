@@ -9,7 +9,7 @@ import { getData, saveData } from '@/plugins/storage'
 import { getRandom } from '@/utils/common'
 import { toast } from '@/utils/tools'
 import { LIST_IDS } from '@/config/constant'
-import { LOCAL_LIST_ID } from '@/core/music/localLibrary'
+import { state as userApiState } from '@/store/userApi'
 import {
   initRoamScene,
   getActiveSceneIds,
@@ -19,6 +19,8 @@ import {
   noteScenePlay,
   noteSceneSkip,
   flushSceneState,
+  isOnlineNow,
+  buildOfflinePool,
 } from '@/core/roamScene'
 import { MODE_OWN_RATIO } from '@/config/roamScene'
 
@@ -193,13 +195,6 @@ const buildSingerProfile = (): Map<string, number> => {
   return profile
 }
 
-/** 本地音乐兜底（U 盘曲库） */
-const buildLocalPool = async(): Promise<LX.Music.MusicInfo[]> => {
-  const { getListMusics } = await import('@/utils/listManage')
-  const list = await getListMusics(LOCAL_LIST_ID)
-  return list.filter(m => !isBlockedMusic(m))
-}
-
 /**
  * 加权抽取：偏好占比按档位（conservative 80% / balanced 70% / explorative 50%）。
  */
@@ -249,22 +244,28 @@ const pickFromPool = (pool: LX.Music.MusicInfo[], count: number): LX.Music.Music
 
 /**
  * 开始漫游 / 换一批。
- * @param forceLocalListId 本地音乐兜底曲池（可选，避免 roam 内部再依赖扫描模块）
  */
-export const startRoam = async(options?: { localPool?: LX.Music.MusicInfo[] }) => {
+export const startRoam = async() => {
   const { pool: ownPool, listCount } = await buildPool()
   let pool = ownPool
   let sourceDesc = global.i18n.t('roam_source_playlists', { count: listCount, total: pool.length })
   let picked: LX.Music.MusicInfo[] = []
   let sceneName = ''
 
+  // 【v114】没导音源时在线歌一律播不了：按「离线」处理，只用本地/已下载；
+  // 离线时也不拉榜单，绝不把在线歌选进队列（否则每首都得等一次取址失败）
+  const noSource = !userApiState.list.length
+  const online = !noSource && await isOnlineNow()
+  const sceneIds = getActiveSceneIds()
+
   /**
    * 【v110】场景分支：选了场景（或自动识别出场景）就由场景引擎组队，
    * 陌生歌 + 自己的歌按配额混合，六档模式本批不参与。
    * 没场景 / 场景一条都没拿到 → 完全走原来的路径（零回归）。
+   * 离线时场景引擎内部会走它自己的离线分支（按场景筛本地/已下载曲池）。
    */
-  const sceneIds = getActiveSceneIds()
-  if (sceneIds.length) {
+  const tryScene = async() => {
+    if (!sceneIds.length) return
     // 首次没有榜单缓存时要等一次网络（最多 5s），先给个提示，别让用户以为点了没反应
     if (needsSceneNetwork(sceneIds)) toast(global.i18n.t('roam_scene_loading'))
     try {
@@ -284,28 +285,41 @@ export const startRoam = async(options?: { localPool?: LX.Music.MusicInfo[] }) =
     }
   }
 
-  if (!picked.length) {
-    if (pool.length < 10) {
-      // 在线榜单兜底
-      try {
-        const boardPool = await fetchBoardPool()
-        if (boardPool.length > pool.length) {
-          pool = boardPool
-          sourceDesc = global.i18n.t('roam_source_board')
+  if (online) {
+    await tryScene()
+    if (!picked.length) {
+      if (pool.length < 10) {
+        // 在线榜单兜底
+        try {
+          const boardPool = await fetchBoardPool()
+          if (boardPool.length > pool.length) {
+            pool = boardPool
+            sourceDesc = global.i18n.t('roam_source_board')
+          }
+        } catch (err) {
+          console.log('roam board fallback failed:', err)
         }
-      } catch (err) {
-        console.log('roam board fallback failed:', err)
       }
+      if (!pool.length) {
+        toast(global.i18n.t('roam_pool_empty'))
+        return
+      }
+      picked = pickFromPool(pool, Math.min(POOL_SIZE, pool.length))
     }
-    if (pool.length < 10 && options?.localPool?.length) {
-      pool = options.localPool
+  } else {
+    // 离线 / 没导音源：不走场景在线分支、不拉榜单
+    // 离线且没导源以外的情况，场景引擎的离线分支仍可用来按场景筛本地曲池
+    if (!noSource) await tryScene()
+    if (!picked.length) {
+      const offlinePool = await buildOfflinePool()
+      if (!offlinePool.length) {
+        toast(global.i18n.t(noSource ? 'user_api_no_source_tip' : 'roam_offline_no_local'))
+        return
+      }
+      pool = offlinePool
       sourceDesc = global.i18n.t('roam_source_local')
+      picked = pickFromPool(pool, Math.min(POOL_SIZE, pool.length))
     }
-    if (!pool.length) {
-      toast(global.i18n.t('roam_pool_empty'))
-      return
-    }
-    picked = pickFromPool(pool, Math.min(POOL_SIZE, pool.length))
   }
 
   if (!picked.length) {

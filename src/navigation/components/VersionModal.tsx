@@ -23,9 +23,10 @@ const VersionItem = ({ version, desc }: VersionInfo) => {
   )
 }
 
-const Content = memo(({ title, newVersionInfo }: {
+const Content = memo(({ title, newVersionInfo, channel }: {
   title: string
   newVersionInfo: VersionInfo | null
+  channel: 'stable' | 'beta'
 }) => {
   const t = useI18n()
   const theme = useTheme()
@@ -42,6 +43,10 @@ const Content = memo(({ title, newVersionInfo }: {
   return (
     <View style={styles.main}>
       <Text style={styles.title}>{title}</Text>
+      {/* 【v113 修正】测试通道时给出常驻标识：切通道只有一瞬 toast，关掉后无从得知当前在哪个通道 */}
+      {channel === 'beta'
+        ? <Text color={theme['c-primary-font']} style={styles.channelBeta}>{t('version_label_channel_beta')}</Text>
+        : null}
       <ScrollView style={styles.content} keyboardShouldPersistTaps={'always'}>
         <Text style={styles.label}>{t('version_label_latest_ver')}{newVersionInfo?.version}</Text>
         <Text style={styles.label}>{t('version_label_current_ver')}{currentVer}</Text>
@@ -172,7 +177,7 @@ const VersionModal = ({ componentId }: { componentId: string }) => {
 
   return (
     <ModalContent>
-      <Content title={title} newVersionInfo={versionInfo.newVersion} />
+      <Content title={title} newVersionInfo={versionInfo.newVersion} channel={versionInfo.channel} />
       { tip.length ? <Text style={styles.tip} color={theme['c-primary-font']}>{tip}</Text> : null }
       <View style={styles.btns}>
         {
@@ -217,6 +222,11 @@ const styles = createStyle({
     fontSize: 18,
     textAlign: 'center',
     marginBottom: 15,
+  },
+  channelBeta: {
+    fontSize: 12,
+    textAlign: 'center',
+    marginBottom: 8,
   },
   history: {
     marginTop: 15,

@@ -204,7 +204,8 @@ export const probeMergeSource = async(onProgress?: ProbeProgress): Promise<Merge
 
   // 未加载的源按需预加载脚本（已加载的直接通过），加载失败的源剔除出探测
   onProgress?.(t('setting_basic_merge_source_loading'))
-  const readyFlags = await Promise.all(apiIds.map(id => ensureUserApiReady(id).catch(() => false)))
+  // 【v114】合并探测保持 15s 宽容等待（ensureUserApiReady 默认已改为 5s，那是给备用源抢播用的）
+  const readyFlags = await Promise.all(apiIds.map(id => ensureUserApiReady(id, 15_000).catch(() => false)))
   const readyIds = apiIds.filter((_, i) => readyFlags[i])
   // 【v93】区分「没导入音源」与「音源脚本加载失败」：原来两处共用一句，
   // 用户看不出该去导入还是该去修脚本

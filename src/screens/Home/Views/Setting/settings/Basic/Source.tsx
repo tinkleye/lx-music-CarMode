@@ -1,11 +1,12 @@
-import { memo, useCallback, useMemo, useRef } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { View } from 'react-native'
 
 import SubTitle from '../../components/SubTitle'
 import CheckBox from '@/components/common/CheckBox'
 import { createStyle } from '@/utils/tools'
-import { setApiSource } from '@/core/apiSource'
+import { AUTO_SWITCH_KEY, setApiSource, type AutoSwitchRecord } from '@/core/apiSource'
+import { getData, removeData } from '@/plugins/storage'
 import { useI18n } from '@/lang'
 import apiSourceInfo from '@/utils/musicSdk/api-source-info'
 import { useSettingValue } from '@/store/setting/hook'
@@ -95,8 +96,48 @@ export default memo(() => {
     modalRef.current?.show()
   }
 
+  const theme = useTheme()
+  // 【v114】上次自动切换主源的记录：仅在记录仍指向当前主源时展示「可切回」提示
+  const [autoSwitch, setAutoSwitch] = useState<AutoSwitchRecord | null>(null)
+  useEffect(() => {
+    let alive = true
+    void getData<AutoSwitchRecord>(AUTO_SWITCH_KEY).then((rec) => {
+      if (!alive || !rec?.from || !rec?.to) return
+      if (rec.to != apiSourceSetting) {
+        // 记录已过期（用户已换成别的源）：清掉
+        void removeData(AUTO_SWITCH_KEY).catch(() => {})
+        return
+      }
+      if (rec.from == rec.to) return
+      setAutoSwitch(rec)
+    }).catch(() => {})
+    return () => { alive = false }
+  }, [apiSourceSetting])
+
+  const getName = useCallback((id: string) => {
+    return userApiListRaw.find(api => api.id == id)?.name ?? list.find(item => item.id == id)?.name ?? id
+  }, [userApiListRaw, list])
+
+  const handleRestore = useCallback(() => {
+    if (!autoSwitch) return
+    setApiSource(autoSwitch.from)
+    setAutoSwitch(null)
+  }, [autoSwitch])
+
   return (
     <SubTitle title={t('setting_basic_source')}>
+      {
+        autoSwitch ? (
+          <View style={styles.autoSwitch}>
+            <Text style={styles.autoSwitchText} color={theme['c-500']} size={13}>
+              {t('user_api_auto_switched_hint', { from: getName(autoSwitch.from), to: getName(autoSwitch.to) })}
+            </Text>
+            <View style={styles.autoSwitchBtn}>
+              <Button onPress={handleRestore}>{t('user_api_auto_switched_restore')}</Button>
+            </View>
+          </View>
+        ) : null
+      }
       <View style={styles.list}>
         {
           list.map(({ id, name }) => <Item name={name} id={id} key={id} change={setApiSourceId} />)
@@ -114,6 +155,19 @@ export default memo(() => {
 })
 
 const styles = createStyle({
+  autoSwitch: {
+    marginBottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+  },
+  autoSwitchText: {
+    flexShrink: 1,
+    marginRight: 6,
+  },
+  autoSwitchBtn: {
+    marginTop: 4,
+  },
   list: {
     flexGrow: 0,
     flexShrink: 1,

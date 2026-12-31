@@ -137,4 +137,7 @@ jobs:
           name: 车机改造版 ${{ env.CHANNEL_LABEL }} v${{ env.APP_CODE }}
           body: 自动更新专用产物，可直接覆盖安装。请勿手动下载上游原版覆盖。
           files: android/app/build/outputs/apk/release/lx-music-car-*.apk
-          prerelease: true
+          # 【v113 修正】正式版不能标 prerelease，否则 GitHub 网页 Latest 永远指向旧版。
+          # 用 TAG_PREFIX 判断，与 tag 名天然一致：car-v 正式版=false，car-beta-v 测试版=true。
+          # 客户端按 tag 正则取版本，不看此字段，零影响。
+          prerelease: ${{ env.TAG_PREFIX != 'car-v' }}

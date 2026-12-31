@@ -19,7 +19,18 @@ const SCRIPT_MAX_SIZE = 9_000_000
 const apiInitWaiters = new Map<string, (ok: boolean) => void>()
 const apiLoading = new Map<string, Promise<boolean>>()
 
+// 【v114】备用源加载失败负缓存：60 秒内同一源不再重复等它初始化
+const apiFailAt = new Map<string, number>()
+const API_FAIL_COOLDOWN = 60_000
+const DEFAULT_API_INIT_TIMEOUT = 5_000
+const isInFailCooldown = (apiId: string) => {
+  const at = apiFailAt.get(apiId)
+  return !!at && Date.now() - at < API_FAIL_COOLDOWN
+}
+
 export const notifyUserApiInit = (apiId: string, ok: boolean) => {
+  if (ok) apiFailAt.delete(apiId)
+  else apiFailAt.set(apiId, Date.now())
   const resolve = apiInitWaiters.get(apiId)
   if (!resolve) return
   apiInitWaiters.delete(apiId)
@@ -30,8 +41,9 @@ export const notifyUserApiInit = (apiId: string, ok: boolean) => {
  * 确保指定的自定义源已加载并初始化完成。
  * 已加载过的源直接返回；未加载的按需加载脚本并等待初始化结果。
  */
-export const ensureUserApiReady = async(apiId: string, timeout = 15_000): Promise<boolean> => {
+export const ensureUserApiReady = async(apiId: string, timeout = DEFAULT_API_INIT_TIMEOUT): Promise<boolean> => {
   if (global.lx.apisMap?.[apiId]?.status) return true
+  if (isInFailCooldown(apiId)) return false
   let loading = apiLoading.get(apiId)
   if (loading) return loading
 
@@ -50,6 +62,7 @@ export const ensureUserApiReady = async(apiId: string, timeout = 15_000): Promis
     const wait = new Promise<boolean>(resolve => {
       const timer = setTimeout(() => {
         apiInitWaiters.delete(apiId)
+        apiFailAt.set(apiId, Date.now())
         resolve(false)
       }, timeout)
       apiInitWaiters.set(apiId, ok => {
@@ -130,6 +143,8 @@ export const importUserApi = async(script: string, sourceUrl?: string): Promise<
  * 【改造】用新脚本原地更新已有源（id 不变，正在启用的源会自动重新加载）。
  */
 export const updateUserApi = async(id: string, script: string, sourceUrl?: string): Promise<LX.UserApi.UserApiInfo> => {
+  // 【v114】换了新脚本，允许立刻重试（清掉失败负缓存）
+  apiFailAt.delete(id)
   const info = await updateUserApiScriptFromStore(id, script, sourceUrl)
   // 【改造】存储层是「用新对象替换数组里的旧对象」，而 state.list 里还抓着旧对象
   // （两边只是元素相同、数组不同），所以这里必须把新对象塞回 state.list，
@@ -163,6 +178,7 @@ export const removeUserApi = async(ids: string[]) => {
   const list = await removeUserApiFromStore(ids)
   // 【改造】被删除的源如果还加载着，顺手释放它的脚本上下文
   for (const id of removingIds) {
+    apiFailAt.delete(id)
     destroyScript(id)
     // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
     delete global.lx.apisMap[id]

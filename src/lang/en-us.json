@@ -774,6 +774,7 @@
   "version_label_current_ver": "Current: ",
   "version_label_history": "History: ",
   "version_label_latest_ver": "Latest: ",
+  "version_label_channel_beta": "Channel: Beta (tap Current version 5 times to switch back to Stable)",
   "version_tip_checking": "Checking for updates...⏳",
   "version_tip_downloaded": "The apk has been downloaded.",
   "version_tip_failed": "The update did not finish. Tap \"Retry\", or download the apk manually from the project page if it keeps failing.",
@@ -946,5 +947,13 @@
   "download_setting_dir_authorize_failed": "Authorization failed, please retry",
   "download_all_files_need": "Grant \"All files access\" permission, otherwise downloading to USB or public folders will fail.",
   "version_tip_unknown_source": "If installation is blocked as \"unknown source\", go to head-unit Settings → Apps → LX Music → Allow installing unknown apps (one-time); or download the APK manually from the group.",
-  "version_err_not_apk": "Downloaded content is not an APK"
+  "version_err_not_apk": "Downloaded content is not an APK",
+  "user_api_no_source_tip": "No music source imported yet. Please go to Settings → Basic → Music Source to import a custom source",
+  "user_api_no_source_go_settings": "Go to Settings",
+  "user_api_main_init_failed_tip": "Primary source failed to initialize and no backup source is available. Please check Settings → Basic → Music Source",
+  "user_api_auto_switched_main": "Primary source failed; automatically switched to backup source \"{name}\"",
+  "user_api_auto_switched_hint": "Primary source \"{from}\" failed last time; automatically switched to \"{to}\"",
+  "user_api_auto_switched_restore": "Switch back",
+  "player__get_url_timeout": "Timed out getting song link",
+  "roam_offline_no_local": "Offline and no local or downloaded songs available"
 }

@@ -15,7 +15,83 @@ import { requestMsg } from '@/utils/message'
 import { ensureUserApiReady } from '@/core/userApi'
 import BackgroundTimer from 'react-native-background-timer'
 import { apis, getQualityList, runWithApi, recordMergeResult } from '@/utils/musicSdk/api-source'
+import { promoteBackupToMain } from '@/core/apiSource'
 
+
+/**
+ * 【v114】音源取址策略（P0 修复）：
+ *   - 单首歌取址总时限 16 秒（含重试与音质降级），到点立即报超时走失败流程；
+ *   - 主源 init 失败不再挡住备用源；没导音源用独立错误码，播放器据此引导去设置；
+ *   - 备用源救回播放且满足门槛（源级失败 / 连续 2 首主源失败）时，自动永久转正为主源；
+ *   - 失败源 60 秒冷却、备用源失败负缓存（见 userApi.ts），避免每首歌重复等超时。
+ */
+export const URL_TOTAL_TIMEOUT = 16_000
+/** 主源 + 跨平台换源阶段最多占用（留约 7 秒给备用源与音质降级） */
+const MAIN_STAGE_BUDGET = 9_000
+/** 主源初始化最久等多久（有备用源时，超时直接跳过主源） */
+const MAIN_INIT_WAIT = 2_000
+/** 单个备用源加载上限（原 15s） */
+const BACKUP_INIT_MAX = 5_000
+/** 失败源冷却时间 */
+const SOURCE_COOLDOWN = 60_000
+/** 主源连续失败几首（且被备用源救回）才永久切主源 */
+const MAIN_FAIL_STREAK_TO_SWITCH = 2
+
+export const ERR_NO_SOURCE = 'NO_API_SOURCE'
+export const ERR_MAIN_INIT_FAILED = 'MAIN_INIT_FAILED'
+export const ERR_URL_TIMEOUT = 'URL_TIMEOUT'
+
+const createErr = (code: string, message: string) => Object.assign(new Error(message), { code })
+export const createUrlTimeoutError = () => createErr(ERR_URL_TIMEOUT, global.i18n.t('player__get_url_timeout'))
+
+/** 到 deadlineAt 还没结果就按超时失败（被放弃的底层请求继续在后台跑完，结果丢弃） */
+export const withDeadline = <T>(promise: Promise<T>, deadlineAt: number): Promise<T> => {
+  const ms = deadlineAt - Date.now()
+  if (ms <= 0) return Promise.reject(createUrlTimeoutError())
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => { reject(createUrlTimeoutError()) }, ms)
+    promise.then(result => {
+      clearTimeout(timer)
+      resolve(result)
+    }).catch((err: any) => {
+      clearTimeout(timer)
+      reject(err)
+    })
+  })
+}
+
+const raceBool = (promise: Promise<boolean> | undefined, ms: number): Promise<boolean> => {
+  if (!promise || ms <= 0) return Promise.resolve(false)
+  return new Promise<boolean>(resolve => {
+    let settled = false
+    const finish = (value: boolean) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(value)
+    }
+    const timer = setTimeout(() => { finish(false) }, ms)
+    promise.then(v => { finish(!!v) }).catch(() => { finish(false) })
+  })
+}
+
+// 【v114】主源失败计数与「源级失败」标记（供自动永久切主源判定）
+let mainFailStreak = 0
+let mainFailedSourceLevel = false
+let mainCooldown = { apiId: '', at: 0 }
+// 备用源失败冷却（同一失败源 60 秒内不再每首歌重等一遍）
+const backupCoolingAt = new Map<string, number>()
+const isBackupCooling = (apiId: string) => {
+  const at = backupCoolingAt.get(apiId)
+  return !!at && Date.now() - at < SOURCE_COOLDOWN
+}
+const markBackupCooling = (apiId: string) => {
+  backupCoolingAt.set(apiId, Date.now())
+}
+const isSourceLevelError = (err: any): boolean => {
+  const msg = String(err?.message ?? '')
+  return msg == 'source init failed' || msg.startsWith('Api is not found')
+}
 
 const getOtherSourcePromises = new Map()
 export const existTimeExp = /\[\d{1,2}:.*\d{1,4}\]/
@@ -155,13 +231,36 @@ export const getCachedLyricInfo = async(musicInfo: LX.Music.MusicInfo): Promise<
   return null
 }
 
+/**
+ * 【v114】本地/下载歌曲借用脚本取地址、歌词、封面时，主源没就绪也能落到备用源。
+ * 返回 null 表示用主源；返回 apiId 表示用该备用源。
+ */
+const resolveLocalApiContext = async(): Promise<string | null> => {
+  if (!userApiState.list.length) throw createErr(ERR_NO_SOURCE, global.i18n.t('user_api_no_source_tip'))
+  if (await raceBool(global.lx.apiInitPromise?.[0], MAIN_INIT_WAIT)) return null
+
+  let backups = getUserApiFallbacksSync().filter(id => !isBackupCooling(id))
+  if (!backups.length) backups = (await getUserApiFallbacks().catch(() => [])).filter(id => !isBackupCooling(id))
+  for (const apiId of backups) {
+    const ready = await ensureUserApiReady(apiId, BACKUP_INIT_MAX).catch(() => false)
+    if (ready) return apiId
+    markBackupCooling(apiId)
+  }
+  throw createErr(ERR_MAIN_INIT_FAILED, global.i18n.t('user_api_main_init_failed_tip'))
+}
+
+/** 在「主源或第一个可用的备用源」上下文中执行一次同步取 api 对象的调用 */
+const runWithLocalApis = async<T>(run: (localApi: any) => T): Promise<T> => {
+  const apiId = await resolveLocalApiContext()
+  const exec = () => run(apis('local'))
+  return apiId ? runWithApi(apiId, exec) : exec()
+}
+
 export const getOnlineOtherSourceMusicUrlByLocal = async(musicInfo: LX.Music.MusicInfoLocal, isRefresh: boolean): Promise<{
   url: string
   quality: LX.Quality
   isFromCache: boolean
 }> => {
-  if (!await global.lx.apiInitPromise[0]) throw new Error('source init failed')
-
   const quality = '128k'
 
   const cachedUrl = await getStoreMusicUrl(musicInfo, quality)
@@ -169,7 +268,7 @@ export const getOnlineOtherSourceMusicUrlByLocal = async(musicInfo: LX.Music.Mus
 
   let reqPromise
   try {
-    reqPromise = apis('local').getMusicUrl(toOldMusicInfo(musicInfo), null).promise
+    reqPromise = await runWithLocalApis(localApi => localApi.getMusicUrl(toOldMusicInfo(musicInfo), null).promise)
   } catch (err: any) {
     reqPromise = Promise.reject(err)
   }
@@ -183,14 +282,12 @@ export const getOnlineOtherSourceLyricByLocal = async(musicInfo: LX.Music.MusicI
   lyricInfo: LX.Music.LyricInfo
   isFromCache: boolean
 }> => {
-  if (!await global.lx.apiInitPromise[0]) throw new Error('source init failed')
-
   const lyricInfo = await getCachedLyricInfo(musicInfo)
   if (lyricInfo && !isRefresh) return { lyricInfo, isFromCache: true }
 
   let reqPromise
   try {
-    reqPromise = apis('local').getLyric(toOldMusicInfo(musicInfo)).promise
+    reqPromise = await runWithLocalApis(localApi => localApi.getLyric(toOldMusicInfo(musicInfo)).promise)
   } catch (err: any) {
     reqPromise = Promise.reject(err)
   }
@@ -203,11 +300,9 @@ export const getOnlineOtherSourceLyricByLocal = async(musicInfo: LX.Music.MusicI
 export const getOnlineOtherSourcePicByLocal = async(musicInfo: LX.Music.MusicInfoLocal): Promise<{
   url: string
 }> => {
-  if (!await global.lx.apiInitPromise[0]) throw new Error('source init failed')
-
   let reqPromise
   try {
-    reqPromise = apis('local').getPic(toOldMusicInfo(musicInfo)).promise
+    reqPromise = await runWithLocalApis(localApi => localApi.getPic(toOldMusicInfo(musicInfo)).promise)
   } catch (err: any) {
     reqPromise = Promise.reject(err)
   }
@@ -271,13 +366,14 @@ const getMusicUrlRequest = (apiId: string | null, musicInfo: LX.Music.MusicInfoO
   return req
 }
 
-export const getOnlineOtherSourceMusicUrl = async({ musicInfos, quality, onToggleSource, isRefresh, retryedSource = [], apiId = null }: {
+export const getOnlineOtherSourceMusicUrl = async({ musicInfos, quality, onToggleSource, isRefresh, retryedSource = [], apiId = null, deadlineAt }: {
   musicInfos: LX.Music.MusicInfoOnline[]
   quality?: LX.Quality
   onToggleSource: (musicInfo?: LX.Music.MusicInfoOnline) => void
   isRefresh: boolean
   retryedSource?: LX.OnlineSource[]
   apiId?: string | null
+  deadlineAt?: number
 }): Promise<{
   url: string
   musicInfo: LX.Music.MusicInfoOnline
@@ -290,6 +386,8 @@ export const getOnlineOtherSourceMusicUrl = async({ musicInfos, quality, onToggl
   let itemQuality: LX.Quality | null = null
   // eslint-disable-next-line no-cond-assign
   while (musicInfo = (musicInfos.shift()!)) {
+    // 【v114】候选逐个取址也受总时限约束，不再一个个耗到底
+    if (deadlineAt && Date.now() >= deadlineAt) throw createUrlTimeoutError()
     if (retryedSource.includes(musicInfo.source)) continue
     retryedSource.push(musicInfo.source)
     // 备用源按「支持全平台」处理，不因主源的音质表缺少该平台而跳过
@@ -314,7 +412,7 @@ export const getOnlineOtherSourceMusicUrl = async({ musicInfos, quality, onToggl
   }).catch((err: any) => {
     if (err.message == requestMsg.tooManyRequests) throw err
     console.log(err)
-    return getOnlineOtherSourceMusicUrl({ musicInfos, quality, onToggleSource, isRefresh, retryedSource, apiId })
+    return getOnlineOtherSourceMusicUrl({ musicInfos, quality, onToggleSource, isRefresh, retryedSource, apiId, deadlineAt })
   })
 }
 
@@ -324,12 +422,13 @@ interface GetOnlineMusicUrlParams {
   isRefresh: boolean
   allowToggleSource: boolean
   onToggleSource: (musicInfo?: LX.Music.MusicInfoOnline) => void
+  deadlineAt?: number
 }
 
 /**
  * 在指定音源下取址（含跨平台换源）。apiId 为空表示当前主源。
  */
-const getOnlineMusicUrlByApi = async(apiId: string | null, { musicInfo, quality, onToggleSource, isRefresh, allowToggleSource }: GetOnlineMusicUrlParams): Promise<{
+const getOnlineMusicUrlByApi = async(apiId: string | null, { musicInfo, quality, onToggleSource, isRefresh, allowToggleSource, deadlineAt }: GetOnlineMusicUrlParams): Promise<{
   url: string
   musicInfo: LX.Music.MusicInfoOnline
   quality: LX.Quality
@@ -344,6 +443,7 @@ const getOnlineMusicUrlByApi = async(apiId: string | null, { musicInfo, quality,
   }).catch(async(err: any) => {
     console.log(err)
     if (!allowToggleSource || err.message == requestMsg.tooManyRequests) throw err
+    if (deadlineAt && Date.now() >= deadlineAt) throw createUrlTimeoutError()
     onToggleSource()
     // eslint-disable-next-line @typescript-eslint/promise-function-async
     return getOtherSource(musicInfo).then(otherSource => {
@@ -356,6 +456,7 @@ const getOnlineMusicUrlByApi = async(apiId: string | null, { musicInfo, quality,
           isRefresh,
           retryedSource: [musicInfo.source],
           apiId,
+          deadlineAt,
         })
       }
       throw err
@@ -364,29 +465,13 @@ const getOnlineMusicUrlByApi = async(apiId: string | null, { musicInfo, quality,
 }
 
 /**
- * 【v69】最近成功的备用源记忆（3 分钟内有效）：主源失败后优先直接试它，
- * 跳过对已知失败主源的 8 秒等待；主源一旦成功就清空记忆（回到默认主源优先）。
- */
-const lastSuccessBackup = { apiId: '', time: 0 }
-const BACKUP_MEMORY_TTL = 3 * 60 * 1000
-const rememberSuccessSource = (apiId: string | null) => {
-  lastSuccessBackup.apiId = apiId ?? ''
-  lastSuccessBackup.time = apiId ? Date.now() : 0
-}
-const getRememberedBackup = (activeApi: string): string => {
-  if (!lastSuccessBackup.apiId) return ''
-  if (lastSuccessBackup.apiId == activeApi) return ''
-  if (Date.now() - lastSuccessBackup.time > BACKUP_MEMORY_TTL) return ''
-  return lastSuccessBackup.apiId
-}
-
-/**
  * 获取在线音乐URL。
  *
  * 【改造】主源（含跨平台换源）全部失败后，按用户设置的顺序依次尝试备用源，
- * 对同一首歌再取一次地址。整个过程不修改用户勾选的主源，也不写回歌曲信息，
- * 所以下一首歌仍然从主源开始。
- * 【v69】优先试最近成功的备用源，成功后记住它，主源成功则清空记忆。
+ * 对同一首歌再取一次地址。
+ * 【v114】16 秒总时限 + 失败源 60 秒冷却 + 备用源救回后自动永久转正主源
+ * （门槛：主源源级失败，或连续 2 首主源失败都被备用源救回）。原先「3 分钟记忆最近成功备源」
+ * 的滑窗逻辑已删除——转正后下一首直接走新主源。
  */
 export const handleGetOnlineMusicUrl = async(params: GetOnlineMusicUrlParams): Promise<{
   url: string
@@ -394,61 +479,108 @@ export const handleGetOnlineMusicUrl = async(params: GetOnlineMusicUrlParams): P
   quality: LX.Quality
   isFromCache: boolean
 }> => {
-  if (!await global.lx.apiInitPromise[0]) throw new Error('source init failed')
+  // 【v114】没导过任何自定义源：直接给「去设置导入」的明确错误，不再兜圈报「换源失败」
+  if (!userApiState.list.length) throw createErr(ERR_NO_SOURCE, global.i18n.t('user_api_no_source_tip'))
 
-  let lastError: any
+  const deadlineAt = params.deadlineAt ?? Date.now() + URL_TOTAL_TIMEOUT
+  const remain = () => deadlineAt - Date.now()
   const activeApi = settingState.setting['common.apiSource']
+  let lastError: any
 
-  // 【v69】先试最近成功的备用源（3 分钟内），跳过已知失败的主源
-  const rememberedBackup = getRememberedBackup(activeApi)
-  if (rememberedBackup) {
-    const ready = await ensureUserApiReady(rememberedBackup).catch(() => false)
-    if (ready) {
-      try {
-        const result = await getOnlineMusicUrlByApi(rememberedBackup, { ...params, allowToggleSource: false })
-        rememberSuccessSource(rememberedBackup)
-        return result
-      } catch (err: any) {
-        if (err?.message == requestMsg.tooManyRequests) throw err
-        lastError = err
+  const syncBackups = getUserApiFallbacksSync().filter(id => id != activeApi)
+  const mainCooling = mainCooldown.apiId == activeApi && Date.now() - mainCooldown.at < SOURCE_COOLDOWN
+
+  // 主源是否可用：初始化未完成/失败都算未就绪；冷却中且有备用源时直接跳过主源
+  let mainReady = false
+  let mainAttempted = false
+  let mainSkippedByCooldown = false
+  if (mainCooling && syncBackups.length) {
+    mainReady = false
+    mainSkippedByCooldown = true
+  } else {
+    const initWait = syncBackups.length ? Math.min(remain(), MAIN_INIT_WAIT) : Math.min(remain(), MAIN_STAGE_BUDGET)
+    mainReady = await raceBool(global.lx.apiInitPromise?.[0], initWait)
+  }
+
+  if (mainReady) {
+    mainAttempted = true
+    try {
+      // 【v114】主源阶段（主源 + 跨平台换源）整体预算 9 秒；超时/失败后继续走备用源
+      const result = await withDeadline(
+        getOnlineMusicUrlByApi(null, { ...params, deadlineAt }),
+        Math.min(deadlineAt, Date.now() + MAIN_STAGE_BUDGET),
+      )
+      mainFailStreak = 0
+      mainFailedSourceLevel = false
+      mainCooldown = { apiId: '', at: 0 }
+      return result
+    } catch (err: any) {
+      // 服务器限流时不折腾备用源，交给上层稍后重试
+      if (err?.message == requestMsg.tooManyRequests) throw err
+      lastError = err
+      mainFailStreak++
+      if (isSourceLevelError(err)) {
+        mainFailedSourceLevel = true
+        mainCooldown = { apiId: activeApi, at: Date.now() }
       }
     }
+  } else {
+    // 主源未就绪（init 失败/超时）或冷却中：跳过主源那一跳，直接进备用源
+    mainFailStreak++
+    mainFailedSourceLevel = true
+    // 冷却跳过时不续期，保证 60 秒后主源会被重新尝试
+    if (!mainSkippedByCooldown) mainCooldown = { apiId: activeApi, at: Date.now() }
   }
 
-  try {
-    const result = await getOnlineMusicUrlByApi(null, params)
-    rememberSuccessSource(null)
-    return result
-  } catch (err: any) {
-    // 服务器限流时不折腾备用源，交给上层稍后重试
-    if (err?.message == requestMsg.tooManyRequests) throw err
-    lastError = err
-  }
-
-  let backups = getUserApiFallbacksSync()
+  let backups = syncBackups
   // 缓存还没加载（极少见）时补读一次，避免备用源静默失效
-  if (!backups.length) backups = await getUserApiFallbacks().catch(() => [])
-  backups = backups.filter(id => id != activeApi)
-  if (!backups.length) throw lastError
+  if (!backups.length) backups = (await getUserApiFallbacks().catch(() => [])).filter(id => id != activeApi)
 
   for (const apiId of backups) {
-    const ready = await ensureUserApiReady(apiId).catch(() => false)
-    if (!ready) continue
+    if (remain() <= 0) {
+      if (!lastError) lastError = createUrlTimeoutError()
+      break
+    }
+    if (isBackupCooling(apiId)) continue
+    // 平台预过滤：该备用源的音质表已加载且没有这首歌的平台 → 跳过（不算该源失败，不冷却）
+    const qualityList = global.lx.apisMap?.[apiId]?.qualityList
+    if (qualityList && !qualityList[params.musicInfo.source]) continue
+    const initBudget = Math.min(BACKUP_INIT_MAX, Math.max(1000, remain() - 1500))
+    const ready = await ensureUserApiReady(apiId, initBudget).catch(() => false)
+    if (!ready) {
+      markBackupCooling(apiId)
+      continue
+    }
     const name = userApiState.list.find(api => api.id == apiId)?.name
     toast(global.i18n.t('user_api_backup_trying', { name: name ?? '' }))
     try {
       // 备用源只重试「同一首歌」，不再重复跨平台搜索：
       // 跨平台搜索是内置接口，与脚本无关，主源那轮已经搜过了
-      const result = await getOnlineMusicUrlByApi(apiId, { ...params, allowToggleSource: false })
-      rememberSuccessSource(apiId)
+      const result = await withDeadline(
+        getOnlineMusicUrlByApi(apiId, { ...params, allowToggleSource: false, deadlineAt }),
+        deadlineAt,
+      )
+      // 【v114】备用源救回播放：满足门槛就把主源正式切成它（永久生效，不再每首重试坏主源）
+      if (mainFailedSourceLevel || mainFailStreak >= MAIN_FAIL_STREAK_TO_SWITCH) {
+        promoteBackupToMain(apiId)
+        toast(global.i18n.t('user_api_auto_switched_main', { name: name ?? '' }))
+        mainFailStreak = 0
+        mainFailedSourceLevel = false
+        mainCooldown = { apiId: '', at: 0 }
+      }
       return result
     } catch (err: any) {
       if (err?.message == requestMsg.tooManyRequests) throw err
+      markBackupCooling(apiId)
       lastError = err
     }
   }
 
-  throw lastError
+  if (!mainAttempted || mainFailedSourceLevel) {
+    // 主源不可用（未就绪 / 缺平台实现）且没有备用源救回：给明确文案，播放器据此引导去设置
+    throw createErr(ERR_MAIN_INIT_FAILED, global.i18n.t('user_api_main_init_failed_tip'))
+  }
+  throw lastError ?? createUrlTimeoutError()
 }
 
 

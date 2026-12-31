@@ -34,7 +34,8 @@ const defaultSetting: LX.AppSetting = {
   'player.startupAutoPlay': false,
   'player.startupPushPlayDetailScreen': false,
   'player.togglePlayMethod': 'listLoop',
-  'player.playQuality': '128k',
+  // 【v114】新装默认 320k（老用户设置整份落盘，已存的 128k 不受影响）
+  'player.playQuality': '320k',
   'player.isSavePlayTime': false,
   'player.volume': 1,
   'player.playbackRate': 1,
